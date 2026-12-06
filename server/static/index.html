@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solar Observatory · UTL GT-4-GXS1</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="ambient-glow glow-sun"></div>
+  <div class="ambient-glow glow-grid"></div>
+
+  <main class="shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="sun-emblem" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="18" r="7" fill="url(#sunGrad)" />
+            <g stroke="#FBBF24" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="2" x2="18" y2="6" />
+              <line x1="18" y1="30" x2="18" y2="34" />
+              <line x1="2" y1="18" x2="6" y2="18" />
+              <line x1="30" y1="18" x2="34" y2="18" />
+              <line x1="6.7" y1="6.7" x2="9.5" y2="9.5" />
+              <line x1="26.5" y1="26.5" x2="29.3" y2="29.3" />
+              <line x1="29.3" y1="6.7" x2="26.5" y2="9.5" />
+              <line x1="9.5" y1="26.5" x2="6.7" y2="29.3" />
+            </g>
+            <defs>
+              <linearGradient id="sunGrad" x1="11" y1="11" x2="25" y2="25">
+                <stop stop-color="#FDE047" />
+                <stop offset="1" stop-color="#F59E0B" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <h1>Solar Observatory</h1>
+          <p class="subtitle">UTL GT-4-GXS1 · <span id="inverterSerial" class="mono">SN —</span></p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="livePill" class="status-pill offline">
+          <span class="pulse-dot"></span>
+          <span id="liveText">Waiting for telemetry</span>
+        </div>
+        <div class="segmented" role="group" aria-label="History range">
+          <button class="seg-btn active" data-range="24h">24H</button>
+          <button class="seg-btn" data-range="7d">7D</button>
+          <button class="seg-btn" data-range="30d">30D</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero Telemetry Deck -->
+    <section class="hero-grid">
+      <!-- Radial Arc Power Gauge -->
+      <article class="card gauge-card">
+        <div class="card-head">
+          <span class="eyebrow">Instant AC Generation</span>
+          <span id="invStatusBadge" class="chip">Standby</span>
+        </div>
+
+        <div class="gauge-wrap">
+          <svg class="arc-svg" viewBox="0 0 260 200">
+            <defs>
+              <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#F59E0B" />
+                <stop offset="55%" stop-color="#FBBF24" />
+                <stop offset="100%" stop-color="#10B981" />
+              </linearGradient>
+            </defs>
+            <!-- 240 deg arc centered at (130, 120), r=92, circumference ~ 578, 240deg = 385.4 -->
+            <path class="arc-track" d="M 50.3 166 A 92 92 0 1 1 209.7 166" />
+            <path id="arcProgress" class="arc-fill" d="M 50.3 166 A 92 92 0 1 1 209.7 166" />
+          </svg>
+          <div class="gauge-center">
+            <div class="gauge-watts mono"><span id="acWatts">0</span><span class="unit">W</span></div>
+            <div class="gauge-sub">of <span class="mono">4,000 W</span> rated (<span id="loadPct" class="mono">0%</span>)</div>
+          </div>
+        </div>
+
+        <div class="gauge-foot">
+          <div>
+            <span class="meta-label">Conversion η</span>
+            <span id="effPct" class="meta-val mono">—</span>
+          </div>
+          <div>
+            <span class="meta-label">AC Current</span>
+            <span id="gridAmpsMini" class="meta-val mono">— A</span>
+          </div>
+          <div>
+            <span class="meta-label">Last Sync</span>
+            <span id="lastSync" class="meta-val mono">—</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Live Energy Flow Schematic -->
+      <article class="card flow-card">
+        <div class="card-head">
+          <span class="eyebrow">Live Energy Flow</span>
+          <span class="muted mono" id="flowSummary">DC → Inverter → Grid</span>
+        </div>
+
+        <div class="flow-diagram">
+          <div class="flow-node pv">
+            <div class="node-icon">☀</div>
+            <div class="node-title">PV Array</div>
+            <div id="flowPvWatts" class="node-big mono">0 W</div>
+            <div id="flowPvSub" class="node-sub mono">0.0 V · 0.0 A</div>
+          </div>
+
+          <div class="flow-pipe" id="pipeDc">
+            <svg viewBox="0 0 120 24" preserveAspectRatio="none">
+              <line x1="4" y1="12" x2="116" y2="12" class="pipe-bg" />
+              <line x1="4" y1="12" x2="116" y2="12" class="pipe-stream dc" />
+            </svg>
+            <span class="pipe-tag mono">DC</span>
+          </div>
+
+          <div class="flow-node inv">
+            <div class="node-icon">⚡</div>
+            <div class="node-title">GT-4-GXS1</div>
+            <div id="flowEff" class="node-big mono">— %</div>
+            <div id="flowTemp" class="node-sub mono">Core — °C</div>
+          </div>
+
+          <div class="flow-pipe" id="pipeAc">
+            <svg viewBox="0 0 120 24" preserveAspectRatio="none">
+              <line x1="4" y1="12" x2="116" y2="12" class="pipe-bg" />
+              <line x1="4" y1="12" x2="116" y2="12" class="pipe-stream ac" />
+            </svg>
+            <span class="pipe-tag mono">AC</span>
+          </div>
+
+          <div class="flow-node grid">
+            <div class="node-icon">🗼</div>
+            <div class="node-title">Utility Grid</div>
+            <div id="flowGridWatts" class="node-big mono">0 W</div>
+            <div id="flowGridSub" class="node-sub mono">0.0 V · 0.00 Hz</div>
+          </div>
+        </div>
+
+        <!-- 4 KPI Strip inside right hero -->
+        <div class="kpi-strip">
+          <div class="kpi">
+            <span class="kpi-label">Today's Harvest</span>
+            <span class="kpi-value mono"><span id="dailyKwh">0.0</span> <small>kWh</small></span>
+            <span id="peakToday" class="kpi-foot mono">Peak today: — W</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Lifetime Total</span>
+            <span class="kpi-value mono"><span id="totalKwh">0.0</span> <small>kWh</small></span>
+            <span id="totalMwh" class="kpi-foot mono">0.000 MWh</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">PV String 1</span>
+            <span class="kpi-value mono"><span id="pvVolts">0.0</span> <small>V</small></span>
+            <span id="pvAmps" class="kpi-foot mono">0.0 A DC</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Grid &amp; Thermal</span>
+            <span class="kpi-value mono"><span id="gridVolts">0.0</span> <small>V</small></span>
+            <span id="coreTemp" class="kpi-foot mono">0.00 Hz · — °C</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Charts Section -->
+    <section class="charts-grid">
+      <article class="card chart-card wide">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">Telemetry Curve</span>
+            <h2 id="curveTitle">Power Generation History</h2>
+          </div>
+          <div class="segmented small" role="group" aria-label="Chart metric">
+            <button class="metric-btn active" data-metric="power">Power (W)</button>
+            <button class="metric-btn" data-metric="voltage">Voltage (V)</button>
+            <button class="metric-btn" data-metric="temp">Temp (°C)</button>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="curveChart"></canvas>
+        </div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">Daily Energy Yield</span>
+            <h2>Harvest by Day (kWh)</h2>
+          </div>
+          <span id="bestDayChip" class="chip subtle">Best: —</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="dailyChart"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <footer class="footer">
+      <span id="storageBadge" class="mono">Storage: checking…</span>
+      <span class="mono">Auto-refresh 10s · IST (UTC+05:30)</span>
+    </footer>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

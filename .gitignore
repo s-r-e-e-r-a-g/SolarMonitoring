@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+server/.env
+esp32c3_solar/.pio/
+.DS_Store
