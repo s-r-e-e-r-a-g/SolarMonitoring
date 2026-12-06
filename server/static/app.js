@@ -1,9 +1,12 @@
 const ARC_LEN = 386;
 const CO2_KG_PER_KWH = 0.82;
+const RATED_KW = 4.0;
 
 let currentRange = "24h";
 let currentMetric = "power";
-let historyCache = { series: [], daily: [] };
+let currentDailyMode = "kwh";
+let currentBlendedRate = 2.79;
+let historyCache = { series: [], daily: [], stats: {} };
 let latestCache = null;
 let curveChart = null;
 let dailyChart = null;
@@ -77,9 +80,15 @@ function updateKsebCalculator(payload) {
   const surplusEarned = surplusUnits * prefs.surplusRate;
   const totalMonthVal = billSaved + surplusEarned;
   const blendedRate = estMonthGen > 0 ? totalMonthVal / estMonthGen : prefs.surplusRate;
+  currentBlendedRate = blendedRate;
 
   const todayInr = Math.round((d.daily_kwh || 0) * blendedRate);
+  const trackedMonthInr = Math.round(monthKwh * blendedRate);
+  const lifetimeInr = Math.round((d.total_kwh || 0) * blendedRate);
   const co2 = Math.round((d.total_kwh || 0) * CO2_KG_PER_KWH);
+  const todayCo2 = ((d.daily_kwh || 0) * CO2_KG_PER_KWH).toFixed(1);
+  const specYield = ((d.daily_kwh || 0) / RATED_KW).toFixed(2);
+  const capFactor = (((d.daily_kwh || 0) / (RATED_KW * 24)) * 100).toFixed(1);
 
   $("ksebBlendedChip").textContent = `Blended: ₹${blendedRate.toFixed(2)}/kWh`;
   $("ksebBillSaved").textContent = `₹${Math.round(billSaved).toLocaleString("en-IN")}`;
@@ -87,11 +96,25 @@ function updateKsebCalculator(payload) {
   $("ksebSurplusEarned").textContent = `₹${Math.round(surplusEarned).toLocaleString("en-IN")}`;
   $("ksebSurplusUnits").textContent = `${Math.round(surplusUnits)} kWh surplus`;
   $("ksebTotalMonth").textContent = `₹${Math.round(totalMonthVal).toLocaleString("en-IN")}`;
-  $("ksebTodayVal").textContent = `Today est: ₹${todayInr.toLocaleString("en-IN")}`;
+  $("ksebTodayVal").textContent = `30d projection · ${estMonthGen} kWh`;
+
+  $("ksebTodayBig").textContent = `₹${todayInr.toLocaleString("en-IN")}`;
+  $("ksebTodayKwhSub").textContent = `${(d.daily_kwh || 0).toFixed(1)} kWh today`;
+  $("ksebTrackedMonthInr").textContent = `₹${trackedMonthInr.toLocaleString("en-IN")}`;
+  $("ksebTrackedMonthSub").textContent = `${monthKwh.toFixed(1)} kWh (${monthDays}d tracked)`;
+  $("ksebLifetimeInr").textContent = `₹${lifetimeInr.toLocaleString("en-IN")}`;
+  $("ksebLifetimeSub").textContent = `${(d.total_kwh || 0).toFixed(1)} kWh total`;
 
   $("todaySavings").textContent = `Est. ₹${todayInr.toLocaleString("en-IN")} (KSEB)`;
   $("co2Saved").textContent = `${(d.total_kwh / 1000).toFixed(3)} MWh · ${co2.toLocaleString("en-IN")} kg CO₂`;
-  $("monthTrackedChip").textContent = `Month tracked: ${monthKwh.toFixed(1)} kWh (${monthDays}d)`;
+  $("diagSpecYield").textContent = specYield;
+  $("diagCapFactor").textContent = `24h Cap. Factor: ${capFactor}%`;
+  $("diagTodayCo2").textContent = `${todayCo2} kg`;
+
+  if (historyCache.daily?.length) {
+    renderDailyChart();
+    renderDailyTable();
+  }
 }
 
 function formatTimeIST(iso) {
@@ -322,12 +345,22 @@ function renderCurveChart() {
 function renderDailyChart() {
   const ctx = $("dailyChart").getContext("2d");
   const daily = historyCache.daily || [];
-  const best = daily.reduce((mx, d) => Math.max(mx, d.daily_kwh || 0), 0);
-  $("bestDayChip").textContent = best > 0 ? `Best: ${best.toFixed(1)} kWh` : "Best: —";
+  const isInr = currentDailyMode === "inr";
+
+  const values = daily.map((d) => (isInr ? Math.round((d.daily_kwh || 0) * currentBlendedRate) : d.daily_kwh));
+  const best = values.reduce((mx, v) => Math.max(mx, v || 0), 0);
+  $("dailyChartTitle").textContent = isInr ? "Estimated Value by Day (₹)" : "Energy by Day (kWh)";
+  $("bestDayChip").textContent =
+    best > 0 ? (isInr ? `Best: ₹${best.toLocaleString("en-IN")}` : `Best: ${best.toFixed(1)} kWh`) : "Best: —";
 
   const barGrad = ctx.createLinearGradient(0, 0, 0, 260);
-  barGrad.addColorStop(0, "rgba(16, 185, 129, 0.9)");
-  barGrad.addColorStop(1, "rgba(16, 185, 129, 0.25)");
+  if (isInr) {
+    barGrad.addColorStop(0, "rgba(245, 158, 11, 0.92)");
+    barGrad.addColorStop(1, "rgba(245, 158, 11, 0.25)");
+  } else {
+    barGrad.addColorStop(0, "rgba(16, 185, 129, 0.9)");
+    barGrad.addColorStop(1, "rgba(16, 185, 129, 0.25)");
+  }
 
   if (dailyChart) dailyChart.destroy();
   dailyChart = new Chart(ctx, {
@@ -336,10 +369,10 @@ function renderDailyChart() {
       labels: daily.map((d) => d.date.slice(5)),
       datasets: [
         {
-          label: "Yield (kWh)",
-          data: daily.map((d) => d.daily_kwh),
+          label: isInr ? "Est. Value (₹)" : "Yield (kWh)",
+          data: values,
           backgroundColor: barGrad,
-          borderColor: "#34d399",
+          borderColor: isInr ? "#fbbf24" : "#34d399",
           borderWidth: 1,
           borderRadius: 8,
         },
@@ -354,7 +387,9 @@ function renderDailyChart() {
           callbacks: {
             afterLabel: (ctxItem) => {
               const row = daily[ctxItem.dataIndex];
-              return row ? `Peak: ${Math.round(row.peak_ac_w)} W · Avg Temp: ${row.avg_temp_c} °C` : "";
+              if (!row) return "";
+              const valInr = Math.round((row.daily_kwh || 0) * currentBlendedRate);
+              return `${row.daily_kwh.toFixed(1)} kWh · ₹${valInr} · Peak: ${Math.round(row.peak_ac_w)} W`;
             },
           },
         },
@@ -365,6 +400,74 @@ function renderDailyChart() {
       },
     },
   });
+}
+
+function renderDailyTable() {
+  const daily = (historyCache.daily || []).slice().reverse();
+  const tbody = $("dailyBody");
+  const tfoot = $("dailyFoot");
+  $("monthTrackedChip").textContent = `${daily.length} day${daily.length === 1 ? "" : "s"} tracked`;
+
+  if (!daily.length) {
+    tbody.innerHTML = "<tr><td colspan='7' class='empty-row mono'>Waiting for daily data…</td></tr>";
+    tfoot.innerHTML = "";
+    return;
+  }
+
+  let sumKwh = 0;
+  let maxPeak = 0;
+  let sumInr = 0;
+  let sumCo2 = 0;
+
+  tbody.innerHTML = daily
+    .map((d) => {
+      const kwh = d.daily_kwh || 0;
+      const inr = Math.round(kwh * currentBlendedRate);
+      const co2 = kwh * CO2_KG_PER_KWH;
+      const yld = kwh / RATED_KW;
+      sumKwh += kwh;
+      maxPeak = Math.max(maxPeak, d.peak_ac_w || 0);
+      sumInr += inr;
+      sumCo2 += co2;
+      return `
+      <tr>
+        <td class="mono">${d.date}</td>
+        <td class="mono"><b>${kwh.toFixed(1)} kWh</b></td>
+        <td class="mono">${yld.toFixed(2)}</td>
+        <td class="mono">${Math.round(d.peak_ac_w).toLocaleString("en-IN")} W</td>
+        <td class="mono">${d.avg_temp_c.toFixed(1)} / ${(d.max_temp_c ?? d.avg_temp_c).toFixed(1)} °C</td>
+        <td class="mono val-accent">₹${inr.toLocaleString("en-IN")}</td>
+        <td class="mono">${co2.toFixed(1)} kg</td>
+      </tr>`;
+    })
+    .join("");
+
+  tfoot.innerHTML = `
+    <tr>
+      <td class="mono">Total (${daily.length}d)</td>
+      <td class="mono">${sumKwh.toFixed(1)} kWh</td>
+      <td class="mono">${(sumKwh / daily.length / RATED_KW).toFixed(2)} avg</td>
+      <td class="mono">${Math.round(maxPeak).toLocaleString("en-IN")} W</td>
+      <td class="mono">—</td>
+      <td class="mono">₹${sumInr.toLocaleString("en-IN")}</td>
+      <td class="mono">${sumCo2.toFixed(1)} kg</td>
+    </tr>`;
+}
+
+function renderDiagnostics(stats) {
+  const s = stats || {};
+  $("diagWindowChip").textContent = `${currentRange.toUpperCase()} Window`;
+  if (s.active_start && s.active_end) {
+    $("diagActiveWindow").textContent = `${formatTimeIST(s.active_start)} → ${formatTimeIST(s.active_end)}`;
+  } else {
+    $("diagActiveWindow").textContent = "—";
+  }
+  $("diagSamples").textContent = `${(s.samples || 0).toLocaleString("en-IN")} samples`;
+  $("diagAvgEff").textContent = s.avg_eff_pct > 0 ? `${s.avg_eff_pct.toFixed(1)} %` : "— %";
+  $("diagGridRange").textContent =
+    s.max_grid_v > 0 ? `${s.min_grid_v.toFixed(1)} – ${s.max_grid_v.toFixed(1)} V` : "— V";
+  $("diagTempRange").textContent =
+    s.max_temp_c > 0 ? `${s.min_temp_c.toFixed(1)} – ${s.max_temp_c.toFixed(1)} °C` : "— °C";
 }
 
 async function refreshLatest() {
@@ -382,8 +485,10 @@ async function refreshHistory() {
     if (res.ok) {
       historyCache = await res.json();
       updatePeakAndTable(historyCache.series || []);
+      renderDiagnostics(historyCache.stats);
       renderCurveChart();
       renderDailyChart();
+      renderDailyTable();
     }
   } catch (err) {
     console.error("history fetch failed", err);
@@ -449,6 +554,15 @@ document.querySelectorAll(".metric-btn").forEach((btn) => {
     btn.classList.add("active");
     currentMetric = btn.dataset.metric;
     renderCurveChart();
+  });
+});
+
+document.querySelectorAll(".daily-mode-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".daily-mode-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentDailyMode = btn.dataset.dmode;
+    renderDailyChart();
   });
 });
 

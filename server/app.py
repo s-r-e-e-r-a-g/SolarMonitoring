@@ -114,7 +114,7 @@ def _downsample(points: list[dict[str, Any]], max_points: int = 360) -> list[dic
 
 
 def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Aggregate readings into IST calendar-day summaries."""
+    """Aggregate in-memory readings into IST calendar-day summaries."""
     buckets: dict[str, dict[str, Any]] = {}
     for doc in docs:
         ts: datetime = doc["ts"]
@@ -123,11 +123,26 @@ def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         day_key = ts.astimezone(IST).strftime("%Y-%m-%d")
         bucket = buckets.setdefault(
             day_key,
-            {"date": day_key, "daily_kwh": 0.0, "peak_ac_w": 0.0, "temp_sum": 0.0, "n": 0},
+            {
+                "date": day_key,
+                "daily_kwh": 0.0,
+                "peak_ac_w": 0.0,
+                "temp_sum": 0.0,
+                "max_temp_c": -999.0,
+                "first_ts": ts,
+                "last_ts": ts,
+                "n": 0,
+            },
         )
+        temp_c = float(doc.get("temp_c", 0.0))
         bucket["daily_kwh"] = max(bucket["daily_kwh"], float(doc.get("daily_kwh", 0.0)))
         bucket["peak_ac_w"] = max(bucket["peak_ac_w"], float(doc.get("ac_w", 0.0)))
-        bucket["temp_sum"] += float(doc.get("temp_c", 0.0))
+        bucket["temp_sum"] += temp_c
+        bucket["max_temp_c"] = max(bucket["max_temp_c"], temp_c)
+        if ts < bucket["first_ts"]:
+            bucket["first_ts"] = ts
+        if ts > bucket["last_ts"]:
+            bucket["last_ts"] = ts
         bucket["n"] += 1
 
     result = []
@@ -139,9 +154,80 @@ def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "daily_kwh": round(b["daily_kwh"], 1),
                 "peak_ac_w": round(b["peak_ac_w"], 1),
                 "avg_temp_c": round(b["temp_sum"] / max(b["n"], 1), 1),
+                "max_temp_c": round(b["max_temp_c"] if b["max_temp_c"] > -900 else 0.0, 1),
+                "first_ts": b["first_ts"].isoformat(),
+                "last_ts": b["last_ts"].isoformat(),
+                "samples": b["n"],
             }
         )
     return result
+
+
+def _aggregate_daily_mongo(cutoff: datetime) -> list[dict[str, Any]]:
+    """Aggregate MongoDB telemetry documents by IST calendar day."""
+    pipeline = [
+        {"$match": {"ts": {"$gte": cutoff}}},
+        {
+            "$group": {
+                "_id": {
+                    "$dateToString": {"format": "%Y-%m-%d", "date": "$ts", "timezone": "Asia/Kolkata"}
+                },
+                "daily_kwh": {"$max": "$daily_kwh"},
+                "peak_ac_w": {"$max": "$ac_w"},
+                "avg_temp_c": {"$avg": "$temp_c"},
+                "max_temp_c": {"$max": "$temp_c"},
+                "first_ts": {"$min": "$ts"},
+                "last_ts": {"$max": "$ts"},
+                "samples": {"$sum": 1},
+            }
+        },
+        {"$sort": {"_id": 1}},
+    ]
+    rows = []
+    for r in telemetry_col.aggregate(pipeline):
+        first_ts: datetime = r["first_ts"]
+        last_ts: datetime = r["last_ts"]
+        if first_ts.tzinfo is None:
+            first_ts = first_ts.replace(tzinfo=timezone.utc)
+        if last_ts.tzinfo is None:
+            last_ts = last_ts.replace(tzinfo=timezone.utc)
+        rows.append(
+            {
+                "date": r["_id"],
+                "daily_kwh": round(float(r.get("daily_kwh", 0.0)), 1),
+                "peak_ac_w": round(float(r.get("peak_ac_w", 0.0)), 1),
+                "avg_temp_c": round(float(r.get("avg_temp_c", 0.0)), 1),
+                "max_temp_c": round(float(r.get("max_temp_c", 0.0)), 1),
+                "first_ts": first_ts.isoformat(),
+                "last_ts": last_ts.isoformat(),
+                "samples": int(r.get("samples", 0)),
+            }
+        )
+    return rows
+
+
+def _compute_series_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize grid voltage, thermal range, efficiency, and active window for a series."""
+    if not series:
+        return {}
+    grid_vs = [p["grid_v"] for p in series if p["grid_v"] > 0]
+    temps = [p["temp_c"] for p in series if p["temp_c"] > 0]
+    effs = [
+        min(100.0, (p["ac_w"] / p["pv1_w"]) * 100.0)
+        for p in series
+        if p["pv1_w"] > 50.0 and p["ac_w"] > 0
+    ]
+    active = [p for p in series if p["ac_w"] > 10.0]
+    return {
+        "min_grid_v": round(min(grid_vs), 1) if grid_vs else 0.0,
+        "max_grid_v": round(max(grid_vs), 1) if grid_vs else 0.0,
+        "min_temp_c": round(min(temps), 1) if temps else 0.0,
+        "max_temp_c": round(max(temps), 1) if temps else 0.0,
+        "avg_eff_pct": round(sum(effs) / len(effs), 1) if effs else 0.0,
+        "active_start": active[0]["ts"] if active else None,
+        "active_end": active[-1]["ts"] if active else None,
+        "samples": len(series),
+    }
 
 
 @app.get("/")
@@ -252,27 +338,21 @@ def latest():
 
 @app.get("/api/history")
 def history(range_key: str = Query(default="24h", alias="range")):
-    """Return time-series curve points and daily yield summaries for 24h, 7d, or 30d."""
+    """Return time-series curve points, window diagnostics, and 30-day daily summaries."""
     hours_map = {"24h": 24, "7d": 24 * 7, "30d": 24 * 30}
     hours = hours_map.get(range_key, 24)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    daily_cutoff = datetime.now(timezone.utc) - timedelta(days=30)
 
     if telemetry_col is not None:
         docs = list(
             telemetry_col.find({"ts": {"$gte": cutoff}}, {"_id": 0}).sort("ts", 1)
         )
-        # Always provide up to 30 days of daily bars for context
-        daily_cutoff = datetime.now(timezone.utc) - timedelta(days=30 if range_key == "30d" else 7)
-        daily_docs = (
-            docs
-            if hours >= 24 * 7
-            else list(telemetry_col.find({"ts": {"$gte": daily_cutoff}}, {"_id": 0}).sort("ts", 1))
-        )
+        daily = _aggregate_daily_mongo(daily_cutoff)
     else:
         docs = [d for d in memory_store if d["ts"] >= cutoff]
-        daily_cutoff = datetime.now(timezone.utc) - timedelta(days=30 if range_key == "30d" else 7)
-        daily_docs = [d for d in memory_store if d["ts"] >= daily_cutoff]
+        daily = _aggregate_daily([d for d in memory_store if d["ts"] >= daily_cutoff])
 
     series = _downsample([_serialize_doc(d) for d in docs], max_points=360)
-    daily = _aggregate_daily(daily_docs)
-    return {"range": range_key, "series": series, "daily": daily}
+    stats = _compute_series_stats(series)
+    return {"range": range_key, "series": series, "daily": daily, "stats": stats}

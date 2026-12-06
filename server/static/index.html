@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -247,9 +247,15 @@
         <div class="card-head">
           <div>
             <span class="eyebrow">Daily Harvest</span>
-            <h2>Energy by Day (kWh)</h2>
+            <h2 id="dailyChartTitle">Energy by Day (kWh)</h2>
           </div>
-          <span id="bestDayChip" class="chip subtle mono">Best: —</span>
+          <div class="daily-head-right">
+            <div class="segmented small" role="group" aria-label="Daily chart unit">
+              <button class="daily-mode-btn active" data-dmode="kwh">kWh</button>
+              <button class="daily-mode-btn" data-dmode="inr">₹</button>
+            </div>
+            <span id="bestDayChip" class="chip subtle mono">Best: —</span>
+          </div>
         </div>
         <div class="chart-box">
           <canvas id="dailyChart"></canvas>
@@ -262,7 +268,7 @@
       <div class="card-head">
         <div>
           <span class="eyebrow">Kerala · KSEB LT-1A Net Metering</span>
-          <h2>Solar Savings &amp; Surplus Payout Calculator</h2>
+          <h2>Solar Estimated Value &amp; Surplus Breakdown</h2>
         </div>
         <span id="ksebBlendedChip" class="chip amber mono">Blended: — ₹/kWh</span>
       </div>
@@ -302,12 +308,106 @@
             <span id="ksebSurplusUnits" class="kpi-foot mono">0 kWh surplus</span>
           </div>
           <div class="kseb-stat highlight">
-            <span class="kpi-label">Total Monthly Value</span>
+            <span class="kpi-label">Estimated Monthly Value</span>
             <span id="ksebTotalMonth" class="kseb-val mono">₹0</span>
-            <span id="ksebTodayVal" class="kpi-foot mono">Today est: ₹0</span>
+            <span id="ksebTodayVal" class="kpi-foot mono">30d projection · Today: ₹0</span>
           </div>
         </div>
       </div>
+
+      <div class="kseb-actual-strip">
+        <div class="mini-stat">
+          <span class="kpi-label">Today's Estimated Value</span>
+          <span id="ksebTodayBig" class="mini-val mono">₹0</span>
+          <span id="ksebTodayKwhSub" class="kpi-foot mono">0.0 kWh generated</span>
+        </div>
+        <div class="mini-stat">
+          <span class="kpi-label">Tracked Month So Far</span>
+          <span id="ksebTrackedMonthInr" class="mini-val mono">₹0</span>
+          <span id="ksebTrackedMonthSub" class="kpi-foot mono">0.0 kWh (0 days)</span>
+        </div>
+        <div class="mini-stat">
+          <span class="kpi-label">Estimated Lifetime Value</span>
+          <span id="ksebLifetimeInr" class="mini-val mono">₹0</span>
+          <span id="ksebLifetimeSub" class="kpi-foot mono">0.0 kWh total</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- System Diagnostics & Daily Breakdown -->
+    <section class="details-grid">
+      <article class="card diag-card">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">Inverter Analytics</span>
+            <h2>Performance &amp; Grid Diagnostics</h2>
+          </div>
+          <span id="diagWindowChip" class="chip subtle mono">24H Window</span>
+        </div>
+
+        <div class="diag-grid">
+          <div class="mini-stat">
+            <span class="kpi-label">Active Generation</span>
+            <span id="diagActiveWindow" class="mini-val mono">—</span>
+            <span id="diagSamples" class="kpi-foot mono">0 samples</span>
+          </div>
+          <div class="mini-stat">
+            <span class="kpi-label">Specific Yield (Today)</span>
+            <span id="diagSpecYield" class="mini-val mono">0.00</span>
+            <span class="kpi-foot mono">kWh / kWp (4 kW)</span>
+          </div>
+          <div class="mini-stat">
+            <span class="kpi-label">Avg Conversion Eff.</span>
+            <span id="diagAvgEff" class="mini-val mono">— %</span>
+            <span id="diagCapFactor" class="kpi-foot mono">24h Cap. Factor: —%</span>
+          </div>
+          <div class="mini-stat">
+            <span class="kpi-label">Grid Voltage Range</span>
+            <span id="diagGridRange" class="mini-val mono">— V</span>
+            <span class="kpi-foot mono">Min – Max in window</span>
+          </div>
+          <div class="mini-stat">
+            <span class="kpi-label">Core Thermal Range</span>
+            <span id="diagTempRange" class="mini-val mono">— °C</span>
+            <span class="kpi-foot mono">Min – Max in window</span>
+          </div>
+          <div class="mini-stat">
+            <span class="kpi-label">Today CO₂ Offset</span>
+            <span id="diagTodayCo2" class="mini-val mono">0.0 kg</span>
+            <span class="kpi-foot mono">0.82 kg CO₂ / kWh</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card daily-table-card">
+        <div class="card-head">
+          <div>
+            <span class="eyebrow">Day-by-Day Ledger</span>
+            <h2>Each Day Estimated Value (30D)</h2>
+          </div>
+          <span id="monthTrackedChip" class="chip subtle mono">0 days tracked</span>
+        </div>
+
+        <div class="table-scroll">
+          <table class="stream-table daily-table">
+            <thead>
+              <tr>
+                <th>Date (IST)</th>
+                <th>Generated</th>
+                <th>Yield / kWp</th>
+                <th>Peak Power</th>
+                <th>Avg / Max Temp</th>
+                <th>Est. Value</th>
+                <th>CO₂</th>
+              </tr>
+            </thead>
+            <tbody id="dailyBody">
+              <tr><td colspan="7" class="empty-row mono">Waiting for daily data…</td></tr>
+            </tbody>
+            <tfoot id="dailyFoot"></tfoot>
+          </table>
+        </div>
+      </article>
     </section>
 
     <!-- Live Telemetry Stream Table -->
@@ -317,7 +417,7 @@
           <span class="eyebrow">Recent Samples</span>
           <h2>Telemetry Log</h2>
         </div>
-        <span id="monthTrackedChip" class="chip subtle mono">Month tracked: 0.0 kWh</span>
+        <span id="recentCountChip" class="chip subtle mono">Latest 8 readings</span>
       </div>
 
       <div class="table-scroll">
@@ -347,6 +447,6 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

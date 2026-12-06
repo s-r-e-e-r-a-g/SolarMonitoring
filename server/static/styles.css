@@ -463,6 +463,66 @@ select.dark-input {
 }
 .kseb-stat.highlight .kseb-val { color: var(--sun-bright); }
 
+.daily-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kseb-actual-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--panel-border);
+}
+
+.mini-stat {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: rgba(8, 13, 25, 0.56);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.mini-stat .kpi-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mini-val {
+  display: block;
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 6px 0 3px;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.daily-table tfoot td {
+  padding: 11px 12px;
+  font-weight: 700;
+  color: var(--sun-bright);
+  border-top: 1px solid var(--panel-border);
+  background: rgba(245, 158, 11, 0.06);
+  white-space: nowrap;
+}
+.val-accent { color: #6ee7b7; font-weight: 700; }
+
 .table-scroll {
   width: 100%;
   max-width: 100%;
@@ -511,7 +571,7 @@ select.dark-input {
 }
 
 @media (max-width: 1020px) {
-  .hero-grid, .charts-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid, .charts-grid, .details-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -519,7 +579,8 @@ select.dark-input {
   .topbar { padding: 12px 14px; }
   .shell { padding: 14px 12px 32px; }
   .card { padding: 16px; border-radius: 16px; }
-  .kseb-inputs, .kseb-results { grid-template-columns: minmax(0, 1fr); }
+  .kseb-inputs, .kseb-results, .kseb-actual-strip { grid-template-columns: minmax(0, 1fr); }
+  .diag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .flow-diagram { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .flow-pipe { display: none; }
   .flow-node {
