@@ -1,20 +1,20 @@
 # ESP32-C3 Solar Telemetry Node (UTL GT-4-GXS1)
 
-Polls your inverter's MIIGAN Wi-Fi bridge (`192.168.1.84:8899`, Modbus RTU Slave `1`) over Wi-Fi every 15 seconds and POSTs JSON telemetry to your Render server (`/api/ingest`), which stores history in MongoDB and serves the web dashboard.
+Polls your inverter's MIIGAN Wi-Fi bridge (`192.168.1.84:8899`, Modbus RTU Slave `1`) over Wi-Fi and POSTs JSON telemetry to your Render server (`/api/ingest`), which stores history in MongoDB and serves the Solar Observatory dashboard.
 
-It also hosts a local fallback status page on `http://<esp32-ip>/` and JSON at `http://<esp32-ip>/api/solar`.
+Includes a built-in **Wi-Fi & Server Setup Dashboard** (`/setup`) saved in NVS flash, plus a live local status page (`/`).
 
-## 1. Reserve Static IP on Your Router
+## 1. First-Time Setup (No Code Edits Needed!)
+1. After flashing, if the ESP32-C3 cannot connect to Wi-Fi yet, it broadcasts an open Wi-Fi hotspot: **`SolarMonitor-Setup`**.
+2. Connect your phone or laptop to **`SolarMonitor-Setup`** and open **`http://192.168.4.1/setup`** (most phones open it automatically).
+3. Tap **Scan**, select **`Sreeragam`**, enter your Wi-Fi password, verify the Render URL & API key (pre-filled), and tap **Save & Reboot**.
+4. Once connected to your home Wi-Fi, you can still open `http://<esp32-ip>/` for live status and `http://<esp32-ip>/setup` to change settings anytime.
+
+## 2. Reserve Static IP on Your Router
 In your `Sreeragam` router's DHCP reservation table, bind MAC **`A0:9A:52:0B:D7:B3`** to **`192.168.1.84`** so the inverter IP never changes after a power cut.
 
-## 2. Configure & Flash
-1. Edit [`include/config.h`](include/config.h):
-   - Set `WIFI_PASSWORD` for `Sreeragam`.
-   - Set `SERVER_INGEST_URL` to `https://<your-render-service>.onrender.com/api/ingest`.
-   - Set `INGEST_API_KEY` to match the `INGEST_API_KEY` environment variable on Render.
-2. *(ESP32-C3 SuperMini users)*: If your board uses native USB without a UART bridge chip, uncomment the `build_flags` lines in [`platformio.ini`](platformio.ini).
-3. Flash and monitor over USB:
-   ```powershell
-   pio run -d esp32c3_solar -t upload
-   pio device monitor -d esp32c3_solar
-   ```
+## 3. Build & Flash (`COM12`)
+```powershell
+pio run -d esp32c3_solar -t upload
+pio device monitor -d esp32c3_solar
+```

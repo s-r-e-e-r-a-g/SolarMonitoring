@@ -1,107 +1,74 @@
 #include <Arduino.h>
-#include <WebServer.h>
 #include <WiFi.h>
 
 #include "cloud_upload.h"
-#include "config.h"
+#include "settings.h"
 #include "solar_modbus.h"
+#include "web_portal.h"
 
 namespace {
 
-WebServer server(80);
-SolarData latest_data;
-unsigned long last_poll_ms = 0;
-unsigned long last_upload_ok_ms = 0;
-bool last_upload_ok = false;
+constexpr const char* kApSsid = "SolarMonitor-Setup";
 
-void ensureWifiConnected() {
-  if (WiFi.status() == WL_CONNECTED) {
-    return;
+AppSettings cfg;
+RuntimeStatus runtime_status;
+unsigned long sta_disconnected_since_ms = 0;
+
+bool connectSta() {
+  if (cfg.wifi_ssid.length() == 0) {
+    return false;
   }
-  Serial.printf("Connecting to Wi-Fi '%s'...\n", WIFI_SSID);
+  Serial.printf("Connecting to Wi-Fi '%s'...\n", cfg.wifi_ssid.c_str());
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(cfg.wifi_ssid.c_str(), cfg.wifi_pass.c_str());
 
   const unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000UL) {
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 14000UL) {
     delay(250);
   }
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.printf("Wi-Fi connected. ESP32-C3 IP: %s\n",
+    Serial.printf("Wi-Fi connected! Dashboard: http://%s/  Setup: http://%s/setup\n",
+                  WiFi.localIP().toString().c_str(),
                   WiFi.localIP().toString().c_str());
-  } else {
-    Serial.println("Wi-Fi connect timed out; will retry.");
+    return true;
   }
+  Serial.println("Wi-Fi connection failed.");
+  return false;
 }
 
-String buildJsonPayload() {
-  char buf[384];
-  snprintf(buf, sizeof(buf),
-           "{\"valid\":%s,\"serial\":\"%s\",\"status\":\"%s\","
-           "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
-           "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
-           "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,"
-           "\"temp_c\":%.1f,\"cloud_ok\":%s}",
-           latest_data.valid ? "true" : "false",
-           latest_data.serial,
-           solarStatusText(latest_data.status_code),
-           latest_data.pv1_v, latest_data.pv1_a, latest_data.pv1_w,
-           latest_data.grid_v, latest_data.grid_a, latest_data.grid_hz,
-           latest_data.ac_w, latest_data.daily_kwh, latest_data.total_kwh,
-           latest_data.temp_c,
-           last_upload_ok ? "true" : "false");
-  return String(buf);
-}
-
-void handleRoot() {
-  char html[900];
-  snprintf(html, sizeof(html),
-           "<!doctype html><html><head><meta charset='utf-8'>"
-           "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-           "<meta http-equiv='refresh' content='10'>"
-           "<title>UTL Solar Monitor</title>"
-           "<style>body{font-family:sans-serif;max-width:520px;margin:24px auto;padding:0 16px}"
-           "table{width:100%%;border-collapse:collapse}td{padding:8px;border-bottom:1px solid #ddd}"
-           "td:last-child{text-align:right;font-weight:bold}</style></head><body>"
-           "<h2>UTL GT-4-GXS1 (%s)</h2>"
-           "<table>"
-           "<tr><td>Status</td><td>%s</td></tr>"
-           "<tr><td>AC Output</td><td>%.1f W</td></tr>"
-           "<tr><td>PV1 Input</td><td>%.1f V / %.1f A (%.1f W)</td></tr>"
-           "<tr><td>Grid</td><td>%.1f V / %.1f A / %.2f Hz</td></tr>"
-           "<tr><td>Today</td><td>%.1f kWh</td></tr>"
-           "<tr><td>Total</td><td>%.1f kWh</td></tr>"
-           "<tr><td>Temperature</td><td>%.1f &deg;C</td></tr>"
-           "<tr><td>Cloud Sync</td><td>%s</td></tr>"
-           "</table></body></html>",
-           latest_data.valid ? latest_data.serial : "offline/night",
-           latest_data.valid ? solarStatusText(latest_data.status_code) : "Unreachable",
-           latest_data.ac_w,
-           latest_data.pv1_v, latest_data.pv1_a, latest_data.pv1_w,
-           latest_data.grid_v, latest_data.grid_a, latest_data.grid_hz,
-           latest_data.daily_kwh, latest_data.total_kwh, latest_data.temp_c,
-           last_upload_ok ? "OK" : "Pending/Error");
-  server.send(200, "text/html", html);
+void startSetupAp() {
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(kApSsid);
+  runtime_status.ap_active = true;
+  Serial.printf("Setup AP started: SSID='%s' -> http://%s/setup\n",
+                kApSsid, WiFi.softAPIP().toString().c_str());
 }
 
 void pollAndUpload() {
-  SolarData reading;
-  if (!fetchSolarData(INVERTER_HOST, INVERTER_PORT, INVERTER_SLAVE, reading)) {
-    Serial.println("Inverter unreachable or sleeping (night mode).");
-    latest_data.valid = false;
+  if (WiFi.status() != WL_CONNECTED) {
     return;
   }
 
-  latest_data = reading;
+  SolarData reading;
+  if (!fetchSolarData(cfg.inverter_host.c_str(), cfg.inverter_port, cfg.inverter_slave, reading)) {
+    Serial.println("Inverter unreachable or sleeping (night mode).");
+    runtime_status.solar.valid = false;
+    return;
+  }
+
+  runtime_status.solar = reading;
   Serial.printf("SN=%s | %s | PV=%.1fV %.1fA | Grid=%.1fV %.2fHz | AC=%.1fW | Today=%.1fkWh | Total=%.1fkWh | %.1fC\n",
                 reading.serial, solarStatusText(reading.status_code),
                 reading.pv1_v, reading.pv1_a,
                 reading.grid_v, reading.grid_hz,
                 reading.ac_w, reading.daily_kwh, reading.total_kwh, reading.temp_c);
 
-  last_upload_ok = uploadSolarData(reading);
-  if (last_upload_ok) {
-    last_upload_ok_ms = millis();
+  int http_code = 0;
+  runtime_status.cloud_ok = uploadSolarData(reading, cfg.server_url, cfg.api_key, http_code);
+  runtime_status.last_http_code = http_code;
+  if (runtime_status.cloud_ok) {
+    runtime_status.last_cloud_ok_ms = millis();
+    Serial.printf("Uploaded to Render (HTTP %d)\n", http_code);
   }
 }
 
@@ -109,23 +76,39 @@ void pollAndUpload() {
 
 void setup() {
   Serial.begin(115200);
-  delay(500);
-  ensureWifiConnected();
+  delay(800);
 
-  server.on("/", handleRoot);
-  server.on("/api/solar", []() { server.send(200, "application/json", buildJsonPayload()); });
-  server.begin();
+  loadSettings(cfg);
+  const bool sta_ok = connectSta();
+  if (!sta_ok) {
+    startSetupAp();
+  }
 
-  pollAndUpload();
-  last_poll_ms = millis();
+  initWebPortal(cfg, runtime_status, runtime_status.ap_active);
+  if (sta_ok) {
+    pollAndUpload();
+  }
+  runtime_status.last_poll_ms = millis();
 }
 
 void loop() {
-  ensureWifiConnected();
-  server.handleClient();
+  handleWebPortal(runtime_status.ap_active);
 
-  if (millis() - last_poll_ms >= POLL_INTERVAL_MS) {
-    last_poll_ms = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    if (sta_disconnected_since_ms == 0) {
+      sta_disconnected_since_ms = millis();
+    } else if (!runtime_status.ap_active && millis() - sta_disconnected_since_ms > 60000UL) {
+      // Re-enable setup AP if home Wi-Fi stays down for 60s so user is never locked out.
+      startSetupAp();
+      initWebPortal(cfg, runtime_status, true);
+    }
+  } else {
+    sta_disconnected_since_ms = 0;
+  }
+
+  const unsigned long interval_ms = cfg.poll_interval_s * 1000UL;
+  if (millis() - runtime_status.last_poll_ms >= interval_ms) {
+    runtime_status.last_poll_ms = millis();
     pollAndUpload();
   }
   delay(10);

@@ -4,16 +4,20 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 
-#include "config.h"
-
 namespace {
 
-bool postJson(const char* url, const String& json_body) {
+bool postJson(const String& url, const String& api_key, const String& json_body,
+              int& out_http_code) {
+  out_http_code = -1;
+  if (url.length() < 8) {
+    return false;
+  }
+
   HTTPClient http;
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.setTimeout(8000);
 
-  const bool is_https = strncmp(url, "https://", 8) == 0;
+  const bool is_https = url.startsWith("https://");
   WiFiClient plain_client;
   WiFiClientSecure secure_client;
 
@@ -29,14 +33,14 @@ bool postJson(const char* url, const String& json_body) {
   }
 
   http.addHeader("Content-Type", "application/json");
-  if (strlen(INGEST_API_KEY) > 0) {
-    http.addHeader("X-API-Key", INGEST_API_KEY);
+  if (api_key.length() > 0) {
+    http.addHeader("X-API-Key", api_key);
   }
 
-  const int code = http.POST(json_body);
+  out_http_code = http.POST(json_body);
   http.end();
-  if (code < 200 || code >= 300) {
-    Serial.printf("Server ingest failed: HTTP %d\n", code);
+  if (out_http_code < 200 || out_http_code >= 300) {
+    Serial.printf("Server ingest failed: HTTP %d\n", out_http_code);
     return false;
   }
   return true;
@@ -44,7 +48,8 @@ bool postJson(const char* url, const String& json_body) {
 
 }  // namespace
 
-bool uploadSolarData(const SolarData& d) {
+bool uploadSolarData(const SolarData& d, const String& url, const String& api_key,
+                     int& out_http_code) {
   char body[384];
   snprintf(body, sizeof(body),
            "{\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
@@ -55,5 +60,5 @@ bool uploadSolarData(const SolarData& d) {
            d.pv1_v, d.pv1_a, d.pv1_w,
            d.grid_v, d.grid_a, d.grid_hz,
            d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
-  return postJson(SERVER_INGEST_URL, String(body));
+  return postJson(url, api_key, String(body), out_http_code);
 }
