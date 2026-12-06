@@ -367,19 +367,59 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 .chart-box canvas { max-width: 100%; }
 
 .table-card { padding-bottom: 14px; }
-.tariff-wrap { display: flex; align-items: center; gap: 8px; }
-.tariff-input {
-  width: 68px;
-  padding: 6px 9px;
-  border-radius: 9px;
+.kseb-card { margin-bottom: 18px; }
+.kseb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.5fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.kseb-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.field label {
+  display: block;
+  font-size: 0.71rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+  line-height: 1.3;
+}
+.dark-input {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
   border: 1px solid var(--panel-border);
-  background: rgba(8, 13, 25, 0.92);
+  background: rgba(8, 13, 25, 0.94);
   color: var(--text);
-  font-size: 0.8rem;
-  text-align: right;
+  font-size: 0.84rem;
   outline: none;
 }
-.tariff-input:focus { border-color: rgba(251, 191, 36, 0.5); }
+.dark-input:focus { border-color: rgba(251, 191, 36, 0.55); }
+.kseb-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.kseb-stat {
+  background: rgba(8, 13, 25, 0.7);
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.kseb-stat.highlight {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(16, 185, 129, 0.08));
+}
+.kseb-val {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: 6px 0 3px;
+}
+.kseb-stat.highlight .kseb-val { color: var(--sun-bright); }
 
 .table-scroll {
   width: 100%;
@@ -425,7 +465,7 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 .foot-link:hover { color: var(--text); text-decoration: underline; }
 
 @media (max-width: 1020px) {
-  .hero-grid, .charts-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid, .charts-grid, .kseb-grid { grid-template-columns: minmax(0, 1fr); }
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -433,6 +473,7 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
   .topbar { padding: 12px 14px; }
   .shell { padding: 14px 12px 32px; }
   .card { padding: 16px; border-radius: 16px; }
+  .kseb-inputs, .kseb-results { grid-template-columns: minmax(0, 1fr); }
   .flow-diagram { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .flow-pipe { display: none; }
   .flow-node {

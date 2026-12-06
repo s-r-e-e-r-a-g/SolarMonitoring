@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -29,6 +30,7 @@ INGEST_API_KEY = os.getenv("INGEST_API_KEY", "").strip()
 mongo_client: MongoClient | None = None
 telemetry_col = None
 memory_store: deque[dict[str, Any]] = deque(maxlen=5000)
+_month_cache: dict[str, Any] = {"expires": 0.0, "month_kwh": 0.0, "month_days": 0}
 
 
 class TelemetryIn(BaseModel):
@@ -181,6 +183,39 @@ def ingest(
     return {"ok": True, "ts": now.isoformat(), "storage": "mongodb" if telemetry_col is not None else "memory"}
 
 
+def _get_month_summary() -> tuple[float, int]:
+    """Compute current IST calendar month total solar generation (kWh) and active days."""
+    now_mono = time.monotonic()
+    if now_mono < _month_cache["expires"]:
+        return _month_cache["month_kwh"], _month_cache["month_days"]
+
+    now_ist = datetime.now(IST)
+    month_start_ist = now_ist.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start_utc = month_start_ist.astimezone(timezone.utc)
+
+    if telemetry_col is not None:
+        pipeline = [
+            {"$match": {"ts": {"$gte": month_start_utc}}},
+            {
+                "$group": {
+                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$ts", "timezone": "Asia/Kolkata"}},
+                    "day_max": {"$max": "$daily_kwh"},
+                }
+            },
+        ]
+        rows = list(telemetry_col.aggregate(pipeline))
+        month_kwh = round(sum(float(r.get("day_max", 0.0)) for r in rows), 1)
+        month_days = len(rows)
+    else:
+        docs = [d for d in memory_store if d["ts"] >= month_start_utc]
+        daily = _aggregate_daily(docs)
+        month_kwh = round(sum(d["daily_kwh"] for d in daily), 1)
+        month_days = len(daily)
+
+    _month_cache.update({"expires": now_mono + 30.0, "month_kwh": month_kwh, "month_days": month_days})
+    return month_kwh, month_days
+
+
 @app.get("/api/latest")
 def latest():
     """Return the most recent reading along with computed efficiency and online status."""
@@ -201,6 +236,7 @@ def latest():
         if data["pv1_w"] > 20.0
         else 0.0
     )
+    month_kwh, month_days = _get_month_summary()
     return {
         "has_data": True,
         "online": age_s <= 90.0,
@@ -208,6 +244,8 @@ def latest():
         "rated_ac_w": RATED_AC_WATTS,
         "efficiency_pct": efficiency,
         "load_pct": round(min(100.0, (data["ac_w"] / RATED_AC_WATTS) * 100.0), 1),
+        "month_kwh": month_kwh,
+        "month_days": month_days,
         "data": data,
     }
 

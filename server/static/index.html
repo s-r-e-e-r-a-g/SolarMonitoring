@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -257,6 +257,56 @@
       </article>
     </section>
 
+    <!-- KSEB (Kerala) Solar Value Calculator -->
+    <section class="card kseb-card">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow">Kerala · KSEB LT-1A Net Metering</span>
+          <h2>Solar Savings &amp; Surplus Payout Calculator</h2>
+        </div>
+        <span id="ksebBlendedChip" class="chip amber mono">Blended: — ₹/kWh</span>
+      </div>
+
+      <div class="kseb-grid">
+        <div class="kseb-inputs">
+          <div class="field">
+            <label for="ksebUsage">Home Usage (kWh / month) <span class="muted">(2-mo bill &divide; 2)</span></label>
+            <input id="ksebUsage" class="dark-input mono" type="number" min="10" max="2000" step="10" value="220" />
+          </div>
+          <div class="field">
+            <label for="ksebSurplusRate">Surplus Banked Settlement Rate</label>
+            <select id="ksebSurplusRate" class="dark-input mono">
+              <option value="2.79">₹2.79 / kWh (New Prosumer)</option>
+              <option value="3.08">₹3.08 / kWh (Existing Prosumer)</option>
+              <option value="3.26">₹3.26 / kWh (APPC Benchmark)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ksebMonthGen">Est. Monthly Solar Gen (kWh)</label>
+            <input id="ksebMonthGen" class="dark-input mono" type="number" min="10" max="2000" step="10" placeholder="Auto from live" />
+          </div>
+        </div>
+
+        <div class="kseb-results">
+          <div class="kseb-stat">
+            <span class="kpi-label">Bill Offset Value (Slab + 10% Duty)</span>
+            <span id="ksebBillSaved" class="kseb-val mono">₹0</span>
+            <span id="ksebOffsetUnits" class="kpi-foot mono">0 kWh used/offset</span>
+          </div>
+          <div class="kseb-stat">
+            <span class="kpi-label">Surplus Export Payout</span>
+            <span id="ksebSurplusEarned" class="kseb-val mono">₹0</span>
+            <span id="ksebSurplusUnits" class="kpi-foot mono">0 kWh surplus</span>
+          </div>
+          <div class="kseb-stat highlight">
+            <span class="kpi-label">Total Monthly Value</span>
+            <span id="ksebTotalMonth" class="kseb-val mono">₹0</span>
+            <span id="ksebTodayVal" class="kpi-foot mono">Today est: ₹0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Live Telemetry Stream Table -->
     <section class="card table-card">
       <div class="card-head">
@@ -264,10 +314,7 @@
           <span class="eyebrow">Recent Samples</span>
           <h2>Telemetry Log</h2>
         </div>
-        <div class="tariff-wrap">
-          <label for="tariffInput" class="muted mono">Tariff ₹/kWh:</label>
-          <input id="tariffInput" class="tariff-input mono" type="number" min="1" max="30" step="0.5" value="6.5" />
-        </div>
+        <span id="monthTrackedChip" class="chip subtle mono">Month tracked: 0.0 kWh</span>
       </div>
 
       <div class="table-scroll">
@@ -297,6 +344,6 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

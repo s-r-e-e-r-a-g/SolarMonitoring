@@ -10,9 +10,88 @@ let dailyChart = null;
 
 const $ = (id) => document.getElementById(id);
 
-function getTariff() {
-  const saved = parseFloat(localStorage.getItem("solar_tariff") || "6.5");
-  return Number.isFinite(saved) && saved > 0 ? saved : 6.5;
+function calcKsebEnergyWithDuty(monthlyUnits) {
+  const u = Math.max(0, monthlyUnits);
+  if (u === 0) return 0;
+
+  let energy = 0;
+  if (u <= 250) {
+    // Telescopic slabs up to 250 units/month
+    const slabs = [
+      [50, 3.35],
+      [50, 4.25],
+      [50, 5.35],
+      [50, 7.2],
+      [50, 8.5],
+    ];
+    let rem = u;
+    for (const [cap, rate] of slabs) {
+      if (rem <= 0) break;
+      const take = Math.min(rem, cap);
+      energy += take * rate;
+      rem -= take;
+    }
+  } else {
+    // Non-telescopic flat rates above 250 units/month
+    let rate = 9.2;
+    if (u <= 300) rate = 6.75;
+    else if (u <= 350) rate = 7.6;
+    else if (u <= 400) rate = 7.95;
+    else if (u <= 500) rate = 8.25;
+    energy = u * rate;
+  }
+  return energy * 1.1; // + 10% Electricity Duty
+}
+
+function getKsebPrefs() {
+  const usage = parseFloat(localStorage.getItem("kseb_usage") || "220");
+  const surplusRate = parseFloat(localStorage.getItem("kseb_surplus_rate") || "2.79");
+  const monthGenRaw = localStorage.getItem("kseb_month_gen") || "";
+  return {
+    usage: Number.isFinite(usage) && usage > 0 ? usage : 220,
+    surplusRate: Number.isFinite(surplusRate) && surplusRate > 0 ? surplusRate : 2.79,
+    monthGenOverride: monthGenRaw ? parseFloat(monthGenRaw) : null,
+  };
+}
+
+function updateKsebCalculator(payload) {
+  const prefs = getKsebPrefs();
+  const d = payload?.data || { daily_kwh: 0, total_kwh: 0 };
+  const monthKwh = payload?.month_kwh || d.daily_kwh || 0;
+  const monthDays = Math.max(1, payload?.month_days || 1);
+
+  const autoMonthGen = monthDays >= 3 ? (monthKwh / monthDays) * 30 : Math.max(d.daily_kwh * 30, 480);
+  const estMonthGen =
+    prefs.monthGenOverride && Number.isFinite(prefs.monthGenOverride) && prefs.monthGenOverride > 0
+      ? prefs.monthGenOverride
+      : Math.round(autoMonthGen);
+
+  if (!$("ksebMonthGen").value) {
+    $("ksebMonthGen").placeholder = `Auto (${Math.round(autoMonthGen)} kWh)`;
+  }
+
+  const offsetUnits = Math.min(estMonthGen, prefs.usage);
+  const surplusUnits = Math.max(0, estMonthGen - prefs.usage);
+  const billSaved =
+    calcKsebEnergyWithDuty(prefs.usage) - calcKsebEnergyWithDuty(Math.max(0, prefs.usage - estMonthGen));
+  const surplusEarned = surplusUnits * prefs.surplusRate;
+  const totalMonthVal = billSaved + surplusEarned;
+  const blendedRate = estMonthGen > 0 ? totalMonthVal / estMonthGen : prefs.surplusRate;
+
+  const todayInr = Math.round((d.daily_kwh || 0) * blendedRate);
+  const co2 = Math.round((d.total_kwh || 0) * CO2_KG_PER_KWH);
+
+  $("ksebBlendedChip").textContent = `Blended: ₹${blendedRate.toFixed(2)}/kWh`;
+  $("ksebBillSaved").textContent = `₹${Math.round(billSaved).toLocaleString("en-IN")}`;
+  $("ksebOffsetUnits").textContent = `${Math.round(offsetUnits)} kWh offset`;
+  $("ksebSurplusEarned").textContent = `₹${Math.round(surplusEarned).toLocaleString("en-IN")}`;
+  $("ksebSurplusUnits").textContent = `${Math.round(surplusUnits)} kWh surplus`;
+  $("ksebTotalMonth").textContent = `₹${Math.round(totalMonthVal).toLocaleString("en-IN")}`;
+  $("ksebTodayVal").textContent = `Today est: ₹${todayInr.toLocaleString("en-IN")}`;
+
+  $("todaySavings").textContent = `Est. ₹${todayInr.toLocaleString("en-IN")} (KSEB)`;
+  $("co2Saved").textContent = `${(d.total_kwh / 1000).toFixed(3)} MWh · ${co2.toLocaleString("en-IN")} kg CO₂`;
+  $("monthTrackedChip").textContent = `Month tracked: ${monthKwh.toFixed(1)} kWh (${monthDays}d)`;
 }
 
 function formatTimeIST(iso) {
@@ -42,14 +121,6 @@ function formatAxisLabel(iso) {
     " " +
     formatTimeIST(iso)
   );
-}
-
-function updateSavingsAndTotals(d) {
-  const tariff = getTariff();
-  const inr = Math.round((d.daily_kwh || 0) * tariff);
-  const co2 = Math.round((d.total_kwh || 0) * CO2_KG_PER_KWH);
-  $("todaySavings").textContent = `Est. ₹${inr.toLocaleString("en-IN")} saved`;
-  $("co2Saved").textContent = `${(d.total_kwh / 1000).toFixed(3)} MWh · ${co2.toLocaleString("en-IN")} kg CO₂`;
 }
 
 function updateLiveUI(payload) {
@@ -108,7 +179,7 @@ function updateLiveUI(payload) {
   $("totalKwh").textContent = d.total_kwh.toFixed(1);
   $("gridVolts").textContent = d.grid_v.toFixed(1);
   $("coreTemp").textContent = `${d.grid_hz.toFixed(2)} Hz · ${d.temp_c.toFixed(1)} °C`;
-  updateSavingsAndTotals(d);
+  updateKsebCalculator(payload);
 }
 
 function updatePeakAndTable(series) {
@@ -329,14 +400,29 @@ async function refreshHealth() {
   } catch (_) {}
 }
 
-$("tariffInput").value = getTariff();
-$("tariffInput").addEventListener("change", (e) => {
-  const val = parseFloat(e.target.value);
-  if (Number.isFinite(val) && val > 0) {
-    localStorage.setItem("solar_tariff", String(val));
-    if (latestCache?.has_data) updateSavingsAndTotals(latestCache.data);
+const initPrefs = getKsebPrefs();
+$("ksebUsage").value = initPrefs.usage;
+$("ksebSurplusRate").value = String(initPrefs.surplusRate);
+if (initPrefs.monthGenOverride) $("ksebMonthGen").value = initPrefs.monthGenOverride;
+
+$("ksebUsage").addEventListener("input", (e) => {
+  const v = parseFloat(e.target.value);
+  if (Number.isFinite(v) && v > 0) {
+    localStorage.setItem("kseb_usage", String(v));
+    updateKsebCalculator(latestCache);
   }
 });
+$("ksebSurplusRate").addEventListener("change", (e) => {
+  localStorage.setItem("kseb_surplus_rate", e.target.value);
+  updateKsebCalculator(latestCache);
+});
+$("ksebMonthGen").addEventListener("input", (e) => {
+  const raw = e.target.value.trim();
+  if (!raw) localStorage.removeItem("kseb_month_gen");
+  else localStorage.setItem("kseb_month_gen", raw);
+  updateKsebCalculator(latestCache);
+});
+updateKsebCalculator(null);
 
 $("refreshBtn").addEventListener("click", () => {
   const btn = $("refreshBtn");
