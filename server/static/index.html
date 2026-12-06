@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -270,28 +270,31 @@
       <div class="kseb-grid">
         <div class="kseb-inputs">
           <div class="field">
-            <label for="ksebUsage">Home Usage (kWh / month) <span class="muted">(2-mo bill &divide; 2)</span></label>
+            <label for="ksebUsage">Home Usage (kWh/mo)</label>
             <input id="ksebUsage" class="dark-input mono" type="number" min="10" max="2000" step="10" value="220" />
+            <span class="field-hint">2-mo KSEB bill &divide; 2</span>
           </div>
           <div class="field">
-            <label for="ksebSurplusRate">Surplus Banked Settlement Rate</label>
+            <label for="ksebSurplusRate">Surplus Rate (₹/kWh)</label>
             <select id="ksebSurplusRate" class="dark-input mono">
-              <option value="2.79">₹2.79 / kWh (New Prosumer)</option>
-              <option value="3.08">₹3.08 / kWh (Existing Prosumer)</option>
-              <option value="3.26">₹3.26 / kWh (APPC Benchmark)</option>
+              <option value="2.79">₹2.79 · New Prosumer</option>
+              <option value="3.08">₹3.08 · Existing</option>
+              <option value="3.26">₹3.26 · APPC</option>
             </select>
+            <span class="field-hint">Annual KSEB payout</span>
           </div>
           <div class="field">
-            <label for="ksebMonthGen">Est. Monthly Solar Gen (kWh)</label>
-            <input id="ksebMonthGen" class="dark-input mono" type="number" min="10" max="2000" step="10" placeholder="Auto from live" />
+            <label for="ksebMonthGen">Est. Monthly Gen (kWh)</label>
+            <input id="ksebMonthGen" class="dark-input mono" type="number" min="10" max="2000" step="10" placeholder="Auto" />
+            <span class="field-hint">Leave blank for auto</span>
           </div>
         </div>
 
         <div class="kseb-results">
           <div class="kseb-stat">
-            <span class="kpi-label">Bill Offset Value (Slab + 10% Duty)</span>
+            <span class="kpi-label">Bill Offset (Slab + 10%)</span>
             <span id="ksebBillSaved" class="kseb-val mono">₹0</span>
-            <span id="ksebOffsetUnits" class="kpi-foot mono">0 kWh used/offset</span>
+            <span id="ksebOffsetUnits" class="kpi-foot mono">0 kWh offset</span>
           </div>
           <div class="kseb-stat">
             <span class="kpi-label">Surplus Export Payout</span>
@@ -344,6 +347,6 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>
