@@ -63,7 +63,7 @@ void handleDashboard() {
   if (wifi_ok) {
     html += F("<span class='pill ok'>");
     html += htmlEscape(WiFi.SSID());
-    html += F(" (");
+    html += F(" (solar.local / ");
     html += WiFi.localIP().toString();
     html += F(")</span>");
   } else {
@@ -206,7 +206,7 @@ void handleSave() {
             "<h1>Settings Saved</h1>"
             "<p class='sub'>Rebooting ESP32-C3 and connecting to <b>");
   html += htmlEscape(g_cfg->wifi_ssid);
-  html += F("</b>...</p><p class='sub'>Once connected, check Serial or your router for the new LAN IP.</p>"
+  html += F("</b>...</p><p class='sub'>Once connected, open <a style='color:#38bdf8' href='http://solar.local/'>http://solar.local/</a> or <a style='color:#38bdf8' href='http://solar.local/setup'>http://solar.local/setup</a>.</p>"
             "</div></div></body></html>");
   server.send(200, "text/html", html);
   g_reboot_pending = true;
