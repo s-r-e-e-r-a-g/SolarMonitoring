@@ -64,6 +64,17 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Solar Monitoring Server", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def disable_static_cache(request, call_next):
+    """Prevent stale HTML/CSS/JS mismatches across Render deployments."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
