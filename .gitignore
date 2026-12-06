@@ -4,4 +4,5 @@ __pycache__/
 .env
 server/.env
 esp32c3_solar/.pio/
+esp32c3_solar/include/config.h
 .DS_Store
