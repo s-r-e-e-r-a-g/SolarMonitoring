@@ -198,25 +198,32 @@ function updateLiveUI(payload) {
     liveText.textContent = mins > 1 ? `Sleeping · ${mins}m ago` : `Offline · ${Math.round(payload.age_seconds)}s ago`;
   }
 
-  const badge = $("invStatusBadge");
-  badge.textContent = d.status || "Unknown";
-  badge.className = d.status_code >= 3 ? "chip warn" : "chip";
+  const isSleeping = !payload.online;
+  const isIdleOrStandby = isSleeping || d.status_code === 0 || (d.pv1_w < 15 && d.ac_w < 120);
+  const displayPvW = isSleeping ? 0 : d.pv1_w;
+  const displayAcW = isIdleOrStandby ? 0 : d.ac_w;
+  const displayEffPct = isIdleOrStandby ? 0 : payload.efficiency_pct;
+  const ratedAcW = payload.rated_ac_w || 4000;
 
-  const loadPct = Math.max(0, Math.min(100, payload.load_pct || 0));
+  const badge = $("invStatusBadge");
+  badge.textContent = isSleeping ? "Sleeping" : (d.status || "Unknown");
+  badge.className = !isSleeping && d.status_code >= 3 ? "chip warn" : "chip";
+
+  const loadPct = Math.max(0, Math.min(100, (displayAcW / ratedAcW) * 100));
   $("arcProgress").style.strokeDashoffset = (ARC_LEN * (1 - loadPct / 100)).toFixed(1);
-  $("acWatts").textContent = Math.round(d.ac_w).toLocaleString("en-IN");
+  $("acWatts").textContent = Math.round(displayAcW).toLocaleString("en-IN");
   $("loadPct").textContent = `${loadPct.toFixed(1)}%`;
-  $("effPct").textContent = payload.efficiency_pct > 0 ? `${payload.efficiency_pct.toFixed(1)}%` : "—";
-  const lossW = d.pv1_w > d.ac_w && d.pv1_w > 20 ? Math.round(d.pv1_w - d.ac_w) : 0;
-  $("dcLoss").textContent = d.pv1_w > 20 ? `${lossW} W` : "—";
+  $("effPct").textContent = displayEffPct > 0 ? `${displayEffPct.toFixed(1)}%` : "—";
+  const lossW = displayPvW > displayAcW && displayPvW > 20 ? Math.round(displayPvW - displayAcW) : 0;
+  $("dcLoss").textContent = displayPvW > 20 ? `${lossW} W` : "—";
   $("lastSync").textContent = formatTimeIST(d.ts);
 
   // Energy flow
-  $("flowPvWatts").textContent = `${Math.round(d.pv1_w).toLocaleString("en-IN")} W`;
+  $("flowPvWatts").textContent = `${Math.round(displayPvW).toLocaleString("en-IN")} W`;
   $("flowPvSub").textContent = `${d.pv1_v.toFixed(1)} V · ${d.pv1_a.toFixed(1)} A`;
-  $("flowEff").textContent = payload.efficiency_pct > 0 ? `${payload.efficiency_pct.toFixed(1)} %` : "Idle";
+  $("flowEff").textContent = displayEffPct > 0 ? `${displayEffPct.toFixed(1)} %` : "Idle";
   $("flowTemp").textContent = `Temp ${d.temp_c.toFixed(1)} °C`;
-  $("flowGridWatts").textContent = `${Math.round(d.ac_w).toLocaleString("en-IN")} W`;
+  $("flowGridWatts").textContent = `${Math.round(displayAcW).toLocaleString("en-IN")} W`;
   $("flowGridSub").textContent = `${d.grid_v.toFixed(1)} V · ${d.grid_hz.toFixed(2)} Hz`;
 
   const thermalChip = $("thermalChip");
@@ -224,8 +231,8 @@ function updateLiveUI(payload) {
   thermalChip.className =
     d.temp_c >= 75 ? "chip warn mono" : d.temp_c >= 62 ? "chip amber mono" : "chip mono";
 
-  $("pipeDc").classList.toggle("idle", d.pv1_w < 15);
-  $("pipeAc").classList.toggle("idle", d.ac_w < 15);
+  $("pipeDc").classList.toggle("idle", displayPvW < 15);
+  $("pipeAc").classList.toggle("idle", displayAcW < 15);
 
   $("dailyKwh").textContent = d.daily_kwh.toFixed(1);
   $("totalKwh").textContent = d.total_kwh.toFixed(1);
