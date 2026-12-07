@@ -6,8 +6,8 @@
 
 namespace {
 
-bool postJson(const String& url, const String& api_key, const String& json_body,
-              int& out_http_code) {
+bool sendHttp(const String& url, const char* method, const String& api_key,
+              const String& json_body, int& out_http_code, uint16_t timeout_ms) {
   out_http_code = -1;
   if (url.length() < 8) {
     return false;
@@ -15,7 +15,7 @@ bool postJson(const String& url, const String& api_key, const String& json_body,
 
   HTTPClient http;
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  http.setTimeout(8000);
+  http.setTimeout(timeout_ms);
 
   const bool is_https = url.startsWith("https://");
   WiFiClient plain_client;
@@ -32,21 +32,29 @@ bool postJson(const String& url, const String& api_key, const String& json_body,
     return false;
   }
 
-  http.addHeader("Content-Type", "application/json");
-  if (api_key.length() > 0) {
-    http.addHeader("X-API-Key", api_key);
+  if (strcmp(method, "POST") == 0) {
+    http.addHeader("Content-Type", "application/json");
+    if (api_key.length() > 0) {
+      http.addHeader("X-API-Key", api_key);
+    }
+    out_http_code = http.POST(json_body);
+  } else {
+    out_http_code = http.GET();
   }
 
-  out_http_code = http.POST(json_body);
   http.end();
-  if (out_http_code < 200 || out_http_code >= 300) {
-    Serial.printf("Server ingest failed: HTTP %d\n", out_http_code);
-    return false;
-  }
-  return true;
+  return out_http_code >= 200 && out_http_code < 300;
 }
 
 }  // namespace
+
+String deriveDashboardUrl(const String& ingest_url) {
+  const int idx = ingest_url.indexOf("/api/");
+  if (idx > 8) {
+    return ingest_url.substring(0, idx);
+  }
+  return ingest_url;
+}
 
 bool uploadSolarData(const SolarData& d, const String& url, const String& api_key,
                      int& out_http_code) {
@@ -60,5 +68,17 @@ bool uploadSolarData(const SolarData& d, const String& url, const String& api_ke
            d.pv1_v, d.pv1_a, d.pv1_w,
            d.grid_v, d.grid_a, d.grid_hz,
            d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
-  return postJson(url, api_key, String(body), out_http_code);
+  const bool ok = sendHttp(url, "POST", api_key, String(body), out_http_code, 8000);
+  if (!ok) {
+    Serial.printf("Server ingest failed: HTTP %d\n", out_http_code);
+  }
+  return ok;
+}
+
+bool pingRenderHealth(const String& ingest_url, int& out_http_code) {
+  const String health_url = deriveDashboardUrl(ingest_url) + "/api/health";
+  // Allow 15s timeout in case Render was waking up from cold sleep
+  const bool ok = sendHttp(health_url, "GET", "", "", out_http_code, 15000);
+  Serial.printf("Render keep-alive ping (%s): HTTP %d\n", health_url.c_str(), out_http_code);
+  return ok;
 }

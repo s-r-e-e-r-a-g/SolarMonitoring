@@ -12,6 +12,7 @@ struct AppSettings {
   uint16_t inverter_port;
   uint8_t inverter_slave;
   uint32_t poll_interval_s;
+  uint32_t keepalive_s;
   String server_url;
   String api_key;
 };
