@@ -116,7 +116,7 @@ def _downsample(points: list[dict[str, Any]], max_points: int = 360) -> list[dic
 def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Aggregate in-memory readings into IST calendar-day summaries."""
     buckets: dict[str, dict[str, Any]] = {}
-    for doc in docs:
+    for doc in sorted(docs, key=lambda d: d["ts"]):
         ts: datetime = doc["ts"]
         if ts.tzinfo is None:
             ts = ts.replace(tzinfo=timezone.utc)
@@ -135,7 +135,8 @@ def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
             },
         )
         temp_c = float(doc.get("temp_c", 0.0))
-        bucket["daily_kwh"] = max(bucket["daily_kwh"], float(doc.get("daily_kwh", 0.0)))
+        # Use chronological last reading of the day so pre-reset sunrise values do not inflate daily_kwh.
+        bucket["daily_kwh"] = float(doc.get("daily_kwh", 0.0))
         bucket["peak_ac_w"] = max(bucket["peak_ac_w"], float(doc.get("ac_w", 0.0)))
         bucket["temp_sum"] += temp_c
         bucket["max_temp_c"] = max(bucket["max_temp_c"], temp_c)
@@ -164,20 +165,21 @@ def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _aggregate_daily_mongo(cutoff: datetime) -> list[dict[str, Any]]:
-    """Aggregate MongoDB telemetry documents by IST calendar day."""
+    """Aggregate MongoDB telemetry documents by IST calendar day using ts DESC index."""
     pipeline = [
         {"$match": {"ts": {"$gte": cutoff}}},
+        {"$sort": {"ts": -1}},
         {
             "$group": {
                 "_id": {
                     "$dateToString": {"format": "%Y-%m-%d", "date": "$ts", "timezone": "Asia/Kolkata"}
                 },
-                "daily_kwh": {"$max": "$daily_kwh"},
+                "daily_kwh": {"$first": "$daily_kwh"},
                 "peak_ac_w": {"$max": "$ac_w"},
                 "avg_temp_c": {"$avg": "$temp_c"},
                 "max_temp_c": {"$max": "$temp_c"},
-                "first_ts": {"$min": "$ts"},
-                "last_ts": {"$max": "$ts"},
+                "first_ts": {"$last": "$ts"},
+                "last_ts": {"$first": "$ts"},
                 "samples": {"$sum": 1},
             }
         },
@@ -218,14 +220,20 @@ def _compute_series_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
         if p["pv1_w"] > 50.0 and p["ac_w"] > 0
     ]
     active = [p for p in series if p["ac_w"] > 10.0]
+    today_ist = datetime.now(IST).strftime("%Y-%m-%d")
+    today_active = [
+        p for p in active
+        if datetime.fromisoformat(p["ts"]).astimezone(IST).strftime("%Y-%m-%d") == today_ist
+    ]
+    window_active = today_active or active
     return {
         "min_grid_v": round(min(grid_vs), 1) if grid_vs else 0.0,
         "max_grid_v": round(max(grid_vs), 1) if grid_vs else 0.0,
         "min_temp_c": round(min(temps), 1) if temps else 0.0,
         "max_temp_c": round(max(temps), 1) if temps else 0.0,
         "avg_eff_pct": round(sum(effs) / len(effs), 1) if effs else 0.0,
-        "active_start": active[0]["ts"] if active else None,
-        "active_end": active[-1]["ts"] if active else None,
+        "active_start": window_active[0]["ts"] if window_active else None,
+        "active_end": window_active[-1]["ts"] if window_active else None,
         "samples": len(series),
     }
 
@@ -280,17 +288,8 @@ def _get_month_summary() -> tuple[float, int]:
     month_start_utc = month_start_ist.astimezone(timezone.utc)
 
     if telemetry_col is not None:
-        pipeline = [
-            {"$match": {"ts": {"$gte": month_start_utc}}},
-            {
-                "$group": {
-                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$ts", "timezone": "Asia/Kolkata"}},
-                    "day_max": {"$max": "$daily_kwh"},
-                }
-            },
-        ]
-        rows = list(telemetry_col.aggregate(pipeline))
-        month_kwh = round(sum(float(r.get("day_max", 0.0)) for r in rows), 1)
+        rows = _aggregate_daily_mongo(month_start_utc)
+        month_kwh = round(sum(r["daily_kwh"] for r in rows), 1)
         month_days = len(rows)
     else:
         docs = [d for d in memory_store if d["ts"] >= month_start_utc]

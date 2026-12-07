@@ -57,20 +57,43 @@ function getKsebPrefs() {
   };
 }
 
+function getTodayIST() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+function calcDayKsebValue(dayKwh, prefs = getKsebPrefs()) {
+  const kwh = Math.max(0, dayKwh || 0);
+  const dailyUsage = prefs.usage / 30;
+  const effectiveBillRate = calcKsebEnergyWithDuty(prefs.usage) / prefs.usage;
+  const offsetKwh = Math.min(kwh, dailyUsage);
+  const surplusKwh = Math.max(0, kwh - dailyUsage);
+  return Math.round(offsetKwh * effectiveBillRate + surplusKwh * prefs.surplusRate);
+}
+
+function getAutoMonthGen(dailyList, fallbackDailyKwh) {
+  const todayKey = getTodayIST();
+  const completed = (dailyList || []).filter((row) => row.date < todayKey && row.daily_kwh > 0);
+  if (completed.length >= 1) {
+    const avg = completed.reduce((acc, row) => acc + row.daily_kwh, 0) / completed.length;
+    return Math.round(avg * 30);
+  }
+  return Math.round(Math.max((fallbackDailyKwh || 0) * 30, 480));
+}
+
 function updateKsebCalculator(payload) {
   const prefs = getKsebPrefs();
   const d = payload?.data || { daily_kwh: 0, total_kwh: 0 };
   const monthKwh = payload?.month_kwh || d.daily_kwh || 0;
   const monthDays = Math.max(1, payload?.month_days || 1);
 
-  const autoMonthGen = monthDays >= 3 ? (monthKwh / monthDays) * 30 : Math.max(d.daily_kwh * 30, 480);
+  const autoMonthGen = getAutoMonthGen(historyCache.daily, d.daily_kwh);
   const estMonthGen =
     prefs.monthGenOverride && Number.isFinite(prefs.monthGenOverride) && prefs.monthGenOverride > 0
       ? prefs.monthGenOverride
-      : Math.round(autoMonthGen);
+      : autoMonthGen;
 
   if (!$("ksebMonthGen").value) {
-    $("ksebMonthGen").placeholder = `Auto (${Math.round(autoMonthGen)} kWh)`;
+    $("ksebMonthGen").placeholder = `Auto (${autoMonthGen} kWh)`;
   }
 
   const offsetUnits = Math.min(estMonthGen, prefs.usage);
@@ -82,8 +105,14 @@ function updateKsebCalculator(payload) {
   const blendedRate = estMonthGen > 0 ? totalMonthVal / estMonthGen : prefs.surplusRate;
   currentBlendedRate = blendedRate;
 
-  const todayInr = Math.round((d.daily_kwh || 0) * blendedRate);
-  const trackedMonthInr = Math.round(monthKwh * blendedRate);
+  // Per-day valuation uses daily home offset (usage/30) + surplus, so yesterday never drifts with today.
+  const todayInr = calcDayKsebValue(d.daily_kwh || 0, prefs);
+  const todayMonthPrefix = getTodayIST().slice(0, 7);
+  const thisMonthRows = (historyCache.daily || []).filter((r) => r.date.startsWith(todayMonthPrefix));
+  const trackedMonthInr =
+    thisMonthRows.length > 0
+      ? thisMonthRows.reduce((sum, r) => sum + calcDayKsebValue(r.daily_kwh, prefs), 0)
+      : Math.round(monthKwh * blendedRate);
   const lifetimeInr = Math.round((d.total_kwh || 0) * blendedRate);
   const co2 = Math.round((d.total_kwh || 0) * CO2_KG_PER_KWH);
   const todayCo2 = ((d.daily_kwh || 0) * CO2_KG_PER_KWH).toFixed(1);
@@ -345,9 +374,10 @@ function renderCurveChart() {
 function renderDailyChart() {
   const ctx = $("dailyChart").getContext("2d");
   const daily = historyCache.daily || [];
+  const prefs = getKsebPrefs();
   const isInr = currentDailyMode === "inr";
 
-  const values = daily.map((d) => (isInr ? Math.round((d.daily_kwh || 0) * currentBlendedRate) : d.daily_kwh));
+  const values = daily.map((d) => (isInr ? calcDayKsebValue(d.daily_kwh, prefs) : d.daily_kwh));
   const best = values.reduce((mx, v) => Math.max(mx, v || 0), 0);
   $("dailyChartTitle").textContent = isInr ? "Estimated Value by Day (₹)" : "Energy by Day (kWh)";
   $("bestDayChip").textContent =
@@ -388,7 +418,7 @@ function renderDailyChart() {
             afterLabel: (ctxItem) => {
               const row = daily[ctxItem.dataIndex];
               if (!row) return "";
-              const valInr = Math.round((row.daily_kwh || 0) * currentBlendedRate);
+              const valInr = calcDayKsebValue(row.daily_kwh, prefs);
               return `${row.daily_kwh.toFixed(1)} kWh · ₹${valInr} · Peak: ${Math.round(row.peak_ac_w)} W`;
             },
           },
@@ -404,6 +434,7 @@ function renderDailyChart() {
 
 function renderDailyTable() {
   const daily = (historyCache.daily || []).slice().reverse();
+  const prefs = getKsebPrefs();
   const tbody = $("dailyBody");
   const tfoot = $("dailyFoot");
   $("monthTrackedChip").textContent = `${daily.length} day${daily.length === 1 ? "" : "s"} tracked`;
@@ -422,7 +453,7 @@ function renderDailyTable() {
   tbody.innerHTML = daily
     .map((d) => {
       const kwh = d.daily_kwh || 0;
-      const inr = Math.round(kwh * currentBlendedRate);
+      const inr = calcDayKsebValue(kwh, prefs);
       const co2 = kwh * CO2_KG_PER_KWH;
       const yld = kwh / RATED_KW;
       sumKwh += kwh;
@@ -487,6 +518,7 @@ async function refreshHistory() {
       updatePeakAndTable(historyCache.series || []);
       renderDiagnostics(historyCache.stats);
       renderCurveChart();
+      updateKsebCalculator(latestCache);
       renderDailyChart();
       renderDailyTable();
     }
