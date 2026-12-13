@@ -56,6 +56,85 @@ _WMO_WEATHER_LABELS: dict[int, str] = {
 _weather_cache: dict[str, Any] = {"key": None, "expires": 0.0, "data": None}
 
 
+def _symbol_to_label(sym: str) -> str:
+    """Convert MET Norway symbol_code into a clean human-readable weather label."""
+    s = (sym or "").split("_")[0].lower()
+    mapping = {
+        "clearsky": "Clear Sky",
+        "fair": "Mostly Clear",
+        "partlycloudy": "Partly Cloudy",
+        "cloudy": "Overcast",
+        "fog": "Fog",
+        "lightrain": "Light Rain",
+        "rain": "Rain",
+        "heavyrain": "Heavy Rain",
+        "lightrainshowers": "Light Showers",
+        "rainshowers": "Rain Showers",
+        "heavyrainshowers": "Heavy Showers",
+        "thunderstorm": "Thunderstorm",
+    }
+    for prefix, label in mapping.items():
+        if prefix in s:
+            return label
+    return "Clear" if not s else s.replace("snow", "Rain").title()
+
+
+def _fetch_met_no(lat: float, lon: float) -> dict[str, Any] | None:
+    """Fallback weather source via MET Norway Locationforecast when Open-Meteo rate-limits."""
+    url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4f}&lon={lon:.4f}"
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "SolarObservatory/2.1 https://github.com/s-r-e-e-r-a-g/SolarMonitoring"},
+        )
+        with urllib.request.urlopen(req, timeout=7.0) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
+        return None
+
+    ts_list = (raw.get("properties") or {}).get("timeseries") or []
+    if not ts_list:
+        return None
+
+    hourly: list[dict[str, Any]] = []
+    for entry in ts_list[:48]:
+        t_str = entry.get("time", "")
+        details = ((entry.get("data") or {}).get("instant") or {}).get("details") or {}
+        try:
+            dt_utc = datetime.fromisoformat(t_str.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        dt_ist = dt_utc.astimezone(IST)
+        hourly.append(
+            {
+                "ts": dt_utc.isoformat(),
+                "time_ist": dt_ist.strftime("%Y-%m-%dT%H:%M"),
+                "cloud_cover": round(float(details.get("cloud_area_fraction", 0.0))),
+                "shortwave_w_m2": None,
+                "temp_c": details.get("air_temperature", 0.0),
+            }
+        )
+
+    first = ts_list[0]
+    first_data = first.get("data") or {}
+    first_details = (first_data.get("instant") or {}).get("details") or {}
+    sym = ((first_data.get("next_1_hours") or {}).get("summary") or {}).get("symbol_code") or (
+        ((first_data.get("next_6_hours") or {}).get("summary") or {}).get("symbol_code") or ""
+    )
+    return {
+        "ok": True,
+        "provider": "met.no",
+        "current": {
+            "cloud_cover": round(float(first_details.get("cloud_area_fraction", 0.0))),
+            "temp_c": round(float(first_details.get("air_temperature", 0.0)), 1),
+            "shortwave_w_m2": 0.0,
+            "weather_code": 0,
+            "weather_label": _symbol_to_label(sym),
+        },
+        "hourly": hourly,
+    }
+
+
 def default_settings() -> dict[str, Any]:
     """Build initial application settings seeded from environment variables."""
     return {
@@ -222,6 +301,12 @@ def fetch_open_meteo(lat: float, lon: float) -> dict[str, Any]:
         with urllib.request.urlopen(req, timeout=6.0) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+        fallback = _fetch_met_no(lat, lon)
+        if fallback:
+            _weather_cache.update({"key": key, "expires": now_mono + 900.0, "data": fallback})
+            return fallback
+        if _weather_cache["key"] == key and _weather_cache["data"]:
+            return _weather_cache["data"]
         return {"ok": False, "error": str(exc), "current": None, "hourly": []}
 
     cur = raw.get("current") or {}

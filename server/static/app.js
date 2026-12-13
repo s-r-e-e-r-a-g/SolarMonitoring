@@ -1005,11 +1005,54 @@ async function refreshCompare() {
   }
 }
 
+async function fetchBrowserOpenMeteo(lat, lon) {
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}` +
+    "&hourly=cloud_cover,shortwave_radiation,temperature_2m" +
+    "&current=cloud_cover,temperature_2m,weather_code,shortwave_radiation" +
+    "&timezone=Asia%2FKolkata&past_days=2&forecast_days=1";
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const raw = await res.json();
+  const cur = raw.current || {};
+  const wcode = Number(cur.weather_code || 0);
+  const label = wcode === 0 ? "Clear Sky" : wcode <= 2 ? "Partly Cloudy" : wcode === 3 ? "Overcast" : "Rain / Clouds";
+  const times = raw.hourly?.time || [];
+  const clouds = raw.hourly?.cloud_cover || [];
+  const rads = raw.hourly?.shortwave_radiation || [];
+  const temps = raw.hourly?.temperature_2m || [];
+  const hourly = times.map((t, i) => ({
+    ts: new Date(`${t}+05:30`).toISOString(),
+    time_ist: t,
+    cloud_cover: clouds[i] ?? null,
+    shortwave_w_m2: rads[i] ?? null,
+    temp_c: temps[i] ?? null,
+  }));
+  return {
+    ok: true,
+    provider: "open-meteo-client",
+    current: {
+      cloud_cover: cur.cloud_cover ?? 0,
+      temp_c: cur.temperature_2m ?? 0,
+      shortwave_w_m2: cur.shortwave_radiation ?? 0,
+      weather_label: label,
+    },
+    hourly,
+  };
+}
+
 async function refreshWeather() {
   try {
     const res = await fetch("/api/weather");
-    if (!res.ok) return;
-    const w = await res.json();
+    let w = res.ok ? await res.json() : { ok: false };
+    if (!w.ok || w.provider === "met.no") {
+      try {
+        const lat = Number(settingsCache.latitude) || 10.0159;
+        const lon = Number(settingsCache.longitude) || 76.3419;
+        const clientW = await fetchBrowserOpenMeteo(lat, lon);
+        if (clientW?.ok) w = clientW;
+      } catch (_) {}
+    }
     weatherCache = w;
     if (w.ok && w.current) {
       const c = w.current;
