@@ -1,8 +1,10 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <time.h>
 
 #include "cloud_upload.h"
+#include "offline_queue.h"
 #include "settings.h"
 #include "solar_modbus.h"
 #include "web_portal.h"
@@ -14,6 +16,8 @@ constexpr const char* kMdnsHost = "solar-monitor";
 
 constexpr unsigned long kDiscoveryCooldownMs = 600000UL;
 constexpr uint8_t kFailsBeforeDiscovery = 3;
+constexpr size_t kFlushBatchSize = 10;
+constexpr uint8_t kMaxBatchesPerPoll = 3;
 
 AppSettings cfg;
 RuntimeStatus runtime_status;
@@ -22,6 +26,22 @@ unsigned long last_reconnect_try_ms = 0;
 unsigned long last_discovery_ms = 0;
 uint8_t consecutive_poll_fails = 0;
 bool mdns_started = false;
+bool ntp_started = false;
+
+uint32_t currentEpochSec() {
+  const time_t now = time(nullptr);
+  const bool synced = now > 1700000000L;
+  runtime_status.ntp_synced = synced;
+  return synced ? static_cast<uint32_t>(now) : 0UL;
+}
+
+void ensureNtpStarted() {
+  if (ntp_started || WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "in.pool.ntp.org");
+  ntp_started = true;
+}
 
 void startMdnsIfReady() {
   if (mdns_started || WiFi.status() != WL_CONNECTED) {
@@ -33,6 +53,7 @@ void startMdnsIfReady() {
     Serial.printf("mDNS active: http://%s.local/  Setup: http://%s.local/setup\n",
                   kMdnsHost, kMdnsHost);
   }
+  ensureNtpStarted();
 }
 
 void recordLocalHistory(const SolarData& d) {
@@ -51,31 +72,41 @@ void recordLocalHistory(const SolarData& d) {
 }
 
 void enqueueRetry(const SolarData& d) {
-  const size_t tail = (runtime_status.retry_head + runtime_status.retry_count) % kRetryQueueCap;
-  runtime_status.retry_queue[tail] = d;
-  if (runtime_status.retry_count < kRetryQueueCap) {
-    runtime_status.retry_count++;
-  } else {
-    // Overwrite oldest sample when queue is full.
-    runtime_status.retry_head = (runtime_status.retry_head + 1) % kRetryQueueCap;
+  if (pushOfflineReading(d)) {
+    runtime_status.retry_count = offlineQueueCount();
   }
 }
 
 void flushRetryQueue() {
-  while (runtime_status.retry_count > 0 && WiFi.status() == WL_CONNECTED) {
-    const SolarData& item = runtime_status.retry_queue[runtime_status.retry_head];
+  uint8_t batches = 0;
+  SolarData batch[kFlushBatchSize];
+  while (offlineQueueCount() > 0 && WiFi.status() == WL_CONNECTED && batches < kMaxBatchesPerPoll) {
+    const size_t count = peekOfflineBatch(batch, kFlushBatchSize);
+    if (count == 0) {
+      break;
+    }
     int code = 0;
-    if (!uploadSolarData(item, cfg.server_url, cfg.api_key, code)) {
+    size_t sent = 0;
+    if (uploadSolarBatch(batch, count, cfg.server_url, cfg.api_key, code)) {
+      sent = count;
+    } else if (code == 404 && uploadSolarData(batch[0], cfg.server_url, cfg.api_key, code)) {
+      sent = 1;
+    } else {
       runtime_status.last_http_code = code;
       break;
     }
-    runtime_status.retry_head = (runtime_status.retry_head + 1) % kRetryQueueCap;
-    runtime_status.retry_count--;
-    runtime_status.upload_ok_count++;
+
+    popOfflineBatch(sent);
+    runtime_status.retry_count = offlineQueueCount();
+    runtime_status.upload_ok_count += sent;
     runtime_status.last_http_code = code;
     runtime_status.cloud_ok = true;
     runtime_status.last_cloud_ok_ms = millis();
     runtime_status.last_render_touch_ms = millis();
+    batches++;
+    Serial.printf("Flushed %u queued readings (%u remaining)\n",
+                  static_cast<unsigned int>(sent),
+                  static_cast<unsigned int>(runtime_status.retry_count));
   }
 }
 
@@ -168,6 +199,7 @@ void pollAndUpload(bool allow_discovery) {
     return;
   }
 
+  reading.ts = currentEpochSec();
   consecutive_poll_fails = 0;
   runtime_status.poll_ok_count++;
   runtime_status.last_inverter_ok_ms = millis();
@@ -205,6 +237,8 @@ void setup() {
   delay(800);
 
   loadSettings(cfg);
+  initOfflineQueue();
+  runtime_status.retry_count = offlineQueueCount();
   const bool sta_ok = connectSta();
   if (!sta_ok) {
     startSetupAp();

@@ -6,7 +6,6 @@
 #include "solar_modbus.h"
 
 constexpr size_t kLocalHistoryCap = 24;
-constexpr size_t kRetryQueueCap = 10;
 
 struct LocalHistorySample {
   uint32_t uptime_s = 0;
@@ -23,6 +22,7 @@ struct LocalHistorySample {
 struct RuntimeStatus {
   SolarData solar;
   bool ap_active = false;
+  bool ntp_synced = false;
   bool cloud_ok = false;
   bool keepalive_ok = false;
   int last_http_code = 0;
@@ -43,8 +43,6 @@ struct RuntimeStatus {
   size_t history_head = 0;
   size_t history_count = 0;
 
-  SolarData retry_queue[kRetryQueueCap];
-  size_t retry_head = 0;
   size_t retry_count = 0;
 };
 

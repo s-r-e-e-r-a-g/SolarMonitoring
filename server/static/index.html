@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -58,9 +58,13 @@
         </div>
 
         <div class="segmented" role="group" aria-label="History range">
+          <button class="seg-btn" data-range="6h">6H</button>
+          <button class="seg-btn" data-range="12h">12H</button>
           <button class="seg-btn active" data-range="24h">24H</button>
           <button class="seg-btn" data-range="7d">7D</button>
           <button class="seg-btn" data-range="30d">30D</button>
+          <button class="seg-btn" data-range="90d">90D</button>
+          <button class="seg-btn" data-range="all">All</button>
         </div>
 
         <button id="refreshBtn" class="icon-btn" title="Refresh now" aria-label="Refresh telemetry">
@@ -223,6 +227,37 @@
       </article>
     </section>
 
+    <!-- Filter & Export Bar -->
+    <section class="card filter-bar" aria-label="Telemetry filters">
+      <div class="filter-group">
+        <label class="filter-lbl" for="filterStart">From</label>
+        <input id="filterStart" class="dark-input compact mono" type="date" />
+      </div>
+      <div class="filter-group">
+        <label class="filter-lbl" for="filterEnd">To</label>
+        <input id="filterEnd" class="dark-input compact mono" type="date" />
+      </div>
+      <div class="filter-group">
+        <label class="filter-lbl" for="filterStatus">State</label>
+        <select id="filterStatus" class="dark-input compact mono">
+          <option value="all">All States</option>
+          <option value="normal">Normal Only</option>
+          <option value="standby">Standby / Idle</option>
+          <option value="alert">Warning / Fault</option>
+        </select>
+      </div>
+      <div class="filter-toggles">
+        <button id="activeOnlyBtn" class="toggle-pill" type="button" title="Hide 0W night samples">Active &gt; 20W</button>
+        <button id="maToggleBtn" class="toggle-pill active" type="button" title="Toggle rolling trend average">Trend Avg</button>
+        <button id="smoothToggleBtn" class="toggle-pill active" type="button" title="Toggle curve smoothing">Smooth</button>
+      </div>
+      <div class="filter-actions">
+        <span id="filterSummaryChip" class="chip subtle mono">24H · All</span>
+        <button id="resetFiltersBtn" class="btn-ghost" type="button">Reset</button>
+        <button id="exportCsvBtn" class="btn-ghost accent" type="button">Export CSV</button>
+      </div>
+    </section>
+
     <!-- Charts Section -->
     <section class="charts-grid">
       <article class="card chart-card">
@@ -234,6 +269,7 @@
           <div class="segmented small" role="group" aria-label="Chart metric">
             <button class="metric-btn active" data-metric="power">Power</button>
             <button class="metric-btn" data-metric="voltage">Voltage</button>
+            <button class="metric-btn" data-metric="current">Current</button>
             <button class="metric-btn" data-metric="freq">Hz</button>
             <button class="metric-btn" data-metric="temp">Temp</button>
           </div>
@@ -241,24 +277,36 @@
         <div class="chart-box">
           <canvas id="curveChart"></canvas>
         </div>
+        <div class="chart-stats-strip">
+          <div class="chart-stat"><span class="kpi-label">Peak</span><b id="chartStatPeak" class="mono">—</b></div>
+          <div class="chart-stat"><span class="kpi-label">Average</span><b id="chartStatAvg" class="mono">—</b></div>
+          <div class="chart-stat"><span class="kpi-label">Minimum</span><b id="chartStatMin" class="mono">—</b></div>
+          <div class="chart-stat"><span class="kpi-label">Samples</span><b id="chartStatCount" class="mono">—</b></div>
+        </div>
       </article>
 
       <article class="card chart-card">
         <div class="card-head">
           <div>
-            <span class="eyebrow">Daily Harvest</span>
+            <span class="eyebrow">Daily Harvest · Click bar to inspect</span>
             <h2 id="dailyChartTitle">Energy by Day (kWh)</h2>
           </div>
           <div class="daily-head-right">
             <div class="segmented small" role="group" aria-label="Daily chart unit">
               <button class="daily-mode-btn active" data-dmode="kwh">kWh</button>
               <button class="daily-mode-btn" data-dmode="inr">₹</button>
+              <button class="daily-mode-btn" data-dmode="peak">Peak W</button>
             </div>
             <span id="bestDayChip" class="chip subtle mono">Best: —</span>
           </div>
         </div>
         <div class="chart-box">
           <canvas id="dailyChart"></canvas>
+        </div>
+        <div class="chart-stats-strip three">
+          <div class="chart-stat"><span class="kpi-label">Avg / Day</span><b id="dailyStatAvg" class="mono">—</b></div>
+          <div class="chart-stat"><span class="kpi-label">Period Total</span><b id="dailyStatTotal" class="mono">—</b></div>
+          <div class="chart-stat"><span class="kpi-label">Days Active</span><b id="dailyStatDays" class="mono">—</b></div>
         </div>
       </article>
     </section>
@@ -414,10 +462,18 @@
     <section class="card table-card">
       <div class="card-head">
         <div>
-          <span class="eyebrow">Recent Samples</span>
+          <span class="eyebrow">Filtered Samples</span>
           <h2>Telemetry Log</h2>
         </div>
-        <span id="recentCountChip" class="chip subtle mono">Latest 8 readings</span>
+        <div class="daily-head-right">
+          <select id="logLimit" class="dark-input compact mono" aria-label="Rows to show">
+            <option value="8">Latest 8</option>
+            <option value="25" selected>Latest 25</option>
+            <option value="50">Latest 50</option>
+            <option value="100">Latest 100</option>
+          </select>
+          <span id="recentCountChip" class="chip subtle mono">0 shown</span>
+        </div>
       </div>
 
       <div class="table-scroll">
@@ -430,12 +486,13 @@
               <th>PV Power</th>
               <th>Grid (V / Hz)</th>
               <th>AC Power</th>
+              <th>Eff</th>
               <th>Today</th>
               <th>Temp</th>
             </tr>
           </thead>
           <tbody id="streamBody">
-            <tr><td colspan="8" class="empty-row mono">Waiting for readings…</td></tr>
+            <tr><td colspan="9" class="empty-row mono">Waiting for readings…</td></tr>
           </tbody>
         </table>
       </div>
@@ -447,6 +504,6 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

@@ -12,6 +12,12 @@ bool uploadSolarData(const SolarData& data, const String& url, const String& api
                      int& out_http_code);
 
 /**
+ * POST a batch of queued SolarData snapshots to `/api/ingest/batch`.
+ */
+bool uploadSolarBatch(const SolarData* items, size_t count, const String& ingest_url,
+                      const String& api_key, int& out_http_code);
+
+/**
  * Send a lightweight GET /api/health keep-alive ping derived from `ingest_url`.
  * Returns true if the server responds with HTTP 2xx.
  */

@@ -36,6 +36,7 @@ _month_cache: dict[str, Any] = {"expires": 0.0, "month_kwh": 0.0, "month_days": 
 class TelemetryIn(BaseModel):
     """Telemetry payload posted by ESP32-C3 or solar_read.py."""
 
+    ts: int | float | str | None = None
     serial: str = Field(default="2606089015", max_length=32)
     status_code: int = 0
     status: str = Field(default="Unknown", max_length=24)
@@ -49,6 +50,12 @@ class TelemetryIn(BaseModel):
     daily_kwh: float = 0.0
     total_kwh: float = 0.0
     temp_c: float = 0.0
+
+
+class BatchTelemetryIn(BaseModel):
+    """Batch of queued telemetry readings flushed after an outage."""
+
+    items: list[TelemetryIn] = Field(default_factory=list, max_length=200)
 
 
 @asynccontextmanager
@@ -256,6 +263,63 @@ def health():
     return {"ok": True, "storage": storage, "count": count}
 
 
+def _parse_reading_ts(raw_ts: int | float | str | None) -> datetime:
+    """Parse an optional capture timestamp into UTC, falling back to current UTC time."""
+    now = datetime.now(timezone.utc)
+    if raw_ts is None or raw_ts == "":
+        return now
+    parsed: datetime | None = None
+    try:
+        if isinstance(raw_ts, (int, float)):
+            sec = float(raw_ts)
+            if sec > 1e12:
+                sec /= 1000.0
+            if sec >= 1_700_000_000:
+                parsed = datetime.fromtimestamp(sec, tz=timezone.utc)
+        elif isinstance(raw_ts, str):
+            s = raw_ts.strip()
+            if s.isdigit():
+                return _parse_reading_ts(int(s))
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            parsed = dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        parsed = None
+
+    if parsed is None or parsed.year < 2024:
+        return now
+    if parsed > now + timedelta(minutes=5):
+        return now
+    return parsed
+
+
+def _parse_ist_date_bound(date_str: str | None, end_of_day: bool = False) -> datetime | None:
+    """Parse YYYY-MM-DD (IST) or ISO datetime into a UTC bound."""
+    if not date_str or not date_str.strip():
+        return None
+    s = date_str.strip()
+    try:
+        if len(s) == 10 and s[4] == "-" and s[7] == "-":
+            dt = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=IST)
+            if end_of_day:
+                dt = dt + timedelta(days=1) - timedelta(microseconds=1)
+            return dt.astimezone(timezone.utc)
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=IST)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _build_telemetry_doc(payload: TelemetryIn) -> dict[str, Any]:
+    """Convert a TelemetryIn payload into a storage document with capture timestamp."""
+    doc = payload.model_dump(exclude={"ts"})
+    doc["ts"] = _parse_reading_ts(payload.ts)
+    return doc
+
+
 @app.post("/api/ingest")
 def ingest(
     payload: TelemetryIn,
@@ -265,16 +329,44 @@ def ingest(
     if INGEST_API_KEY and x_api_key != INGEST_API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
 
-    now = datetime.now(timezone.utc)
-    doc = payload.model_dump()
-    doc["ts"] = now
-
+    doc = _build_telemetry_doc(payload)
     if telemetry_col is not None:
         telemetry_col.insert_one(doc)
     else:
         memory_store.append(doc)
+    _month_cache["expires"] = 0.0
 
-    return {"ok": True, "ts": now.isoformat(), "storage": "mongodb" if telemetry_col is not None else "memory"}
+    return {
+        "ok": True,
+        "ts": doc["ts"].isoformat(),
+        "storage": "mongodb" if telemetry_col is not None else "memory",
+    }
+
+
+@app.post("/api/ingest/batch")
+def ingest_batch(
+    payload: BatchTelemetryIn,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    """Authenticate and store multiple queued telemetry readings in one request."""
+    if INGEST_API_KEY and x_api_key != INGEST_API_KEY:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+
+    if not payload.items:
+        return {"ok": True, "inserted": 0, "storage": "mongodb" if telemetry_col is not None else "memory"}
+
+    docs = [_build_telemetry_doc(item) for item in payload.items]
+    if telemetry_col is not None:
+        telemetry_col.insert_many(docs, ordered=False)
+    else:
+        memory_store.extend(docs)
+    _month_cache["expires"] = 0.0
+
+    return {
+        "ok": True,
+        "inserted": len(docs),
+        "storage": "mongodb" if telemetry_col is not None else "memory",
+    }
 
 
 def _get_month_summary() -> tuple[float, int]:
@@ -308,7 +400,7 @@ def latest():
     if telemetry_col is not None:
         doc = telemetry_col.find_one(sort=[("ts", DESCENDING)])
     elif memory_store:
-        doc = memory_store[-1]
+        doc = max(memory_store, key=lambda d: d["ts"])
 
     if not doc:
         return {"has_data": False, "online": False, "rated_ac_w": RATED_AC_WATTS}
@@ -336,22 +428,77 @@ def latest():
 
 
 @app.get("/api/history")
-def history(range_key: str = Query(default="24h", alias="range")):
-    """Return time-series curve points, window diagnostics, and 30-day daily summaries."""
-    hours_map = {"24h": 24, "7d": 24 * 7, "30d": 24 * 30}
-    hours = hours_map.get(range_key, 24)
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    daily_cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+def history(
+    range_key: str = Query(default="24h", alias="range"),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+    status: str = Query(default="all"),
+    min_w: float = Query(default=0.0, ge=0.0),
+    max_points: int = Query(default=420, ge=60, le=1200),
+):
+    """Return filtered time-series curve points, window diagnostics, and daily summaries."""
+    now_utc = datetime.now(timezone.utc)
+    hours_map = {
+        "6h": 6,
+        "12h": 12,
+        "24h": 24,
+        "7d": 24 * 7,
+        "30d": 24 * 30,
+        "90d": 24 * 90,
+        "all": 24 * 365 * 5,
+    }
+    start_dt = _parse_ist_date_bound(start, end_of_day=False)
+    end_dt = _parse_ist_date_bound(end, end_of_day=True)
+    if start_dt is None:
+        hours = hours_map.get(range_key, 24)
+        start_dt = now_utc - timedelta(hours=hours)
+    if end_dt is None:
+        end_dt = now_utc
+
+    daily_days = 90 if range_key in ("90d", "all") else 30
+    daily_cutoff = min(start_dt, now_utc - timedelta(days=daily_days))
 
     if telemetry_col is not None:
-        docs = list(
-            telemetry_col.find({"ts": {"$gte": cutoff}}, {"_id": 0}).sort("ts", 1)
-        )
+        query: dict[str, Any] = {"ts": {"$gte": start_dt, "$lte": end_dt}}
+        if min_w > 0:
+            query["ac_w"] = {"$gte": min_w}
+        if status == "normal":
+            query["status_code"] = 2
+        elif status == "standby":
+            query["status_code"] = {"$in": [0, 1]}
+        elif status == "alert":
+            query["status_code"] = {"$gte": 3}
+
+        docs = list(telemetry_col.find(query, {"_id": 0}).sort("ts", 1))
         daily = _aggregate_daily_mongo(daily_cutoff)
     else:
-        docs = [d for d in memory_store if d["ts"] >= cutoff]
-        daily = _aggregate_daily([d for d in memory_store if d["ts"] >= daily_cutoff])
+        raw_docs = sorted(memory_store, key=lambda d: d["ts"])
+        docs = []
+        for d in raw_docs:
+            ts = d["ts"]
+            if ts < start_dt or ts > end_dt:
+                continue
+            if min_w > 0 and float(d.get("ac_w", 0.0)) < min_w:
+                continue
+            sc = int(d.get("status_code", 0))
+            if status == "normal" and sc != 2:
+                continue
+            if status == "standby" and sc not in (0, 1):
+                continue
+            if status == "alert" and sc < 3:
+                continue
+            docs.append(d)
+        daily = _aggregate_daily([d for d in raw_docs if d["ts"] >= daily_cutoff])
 
-    series = _downsample([_serialize_doc(d) for d in docs], max_points=360)
-    stats = _compute_series_stats(series)
-    return {"range": range_key, "series": series, "daily": daily, "stats": stats}
+    all_serialized = [_serialize_doc(d) for d in docs]
+    series = _downsample(all_serialized, max_points=max_points)
+    recent_tail = all_serialized[-100:]
+    stats = _compute_series_stats(all_serialized)
+    return {
+        "range": range_key,
+        "total_points": len(all_serialized),
+        "series": series,
+        "recent": recent_tail,
+        "daily": daily,
+        "stats": stats,
+    }

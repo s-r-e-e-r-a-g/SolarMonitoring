@@ -56,21 +56,61 @@ String deriveDashboardUrl(const String& ingest_url) {
   return ingest_url;
 }
 
+String serializeReadingJson(const SolarData& d) {
+  char body[416];
+  if (d.ts > 1700000000UL) {
+    snprintf(body, sizeof(body),
+             "{\"ts\":%lu,\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
+             "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
+             "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
+             "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f}",
+             static_cast<unsigned long>(d.ts),
+             d.serial, d.status_code, solarStatusText(d.status_code),
+             d.pv1_v, d.pv1_a, d.pv1_w,
+             d.grid_v, d.grid_a, d.grid_hz,
+             d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
+  } else {
+    snprintf(body, sizeof(body),
+             "{\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
+             "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
+             "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
+             "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f}",
+             d.serial, d.status_code, solarStatusText(d.status_code),
+             d.pv1_v, d.pv1_a, d.pv1_w,
+             d.grid_v, d.grid_a, d.grid_hz,
+             d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
+  }
+  return String(body);
+}
+
 bool uploadSolarData(const SolarData& d, const String& url, const String& api_key,
                      int& out_http_code) {
-  char body[384];
-  snprintf(body, sizeof(body),
-           "{\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
-           "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
-           "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
-           "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f}",
-           d.serial, d.status_code, solarStatusText(d.status_code),
-           d.pv1_v, d.pv1_a, d.pv1_w,
-           d.grid_v, d.grid_a, d.grid_hz,
-           d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
-  const bool ok = sendHttp(url, "POST", api_key, String(body), out_http_code, 8000);
+  const bool ok = sendHttp(url, "POST", api_key, serializeReadingJson(d), out_http_code, 8000);
   if (!ok) {
     Serial.printf("Server ingest failed: HTTP %d\n", out_http_code);
+  }
+  return ok;
+}
+
+bool uploadSolarBatch(const SolarData* items, size_t count, const String& ingest_url,
+                      const String& api_key, int& out_http_code) {
+  if (items == nullptr || count == 0) {
+    out_http_code = 200;
+    return true;
+  }
+  String batch_url = deriveDashboardUrl(ingest_url) + "/api/ingest/batch";
+  String body;
+  body.reserve(count * 260 + 24);
+  body = "{\"items\":[";
+  for (size_t i = 0; i < count; ++i) {
+    if (i > 0) body += ",";
+    body += serializeReadingJson(items[i]);
+  }
+  body += "]}";
+  const bool ok = sendHttp(batch_url, "POST", api_key, body, out_http_code, 12000);
+  if (!ok) {
+    Serial.printf("Batch ingest failed (%u items): HTTP %d\n",
+                  static_cast<unsigned int>(count), out_http_code);
   }
   return ok;
 }

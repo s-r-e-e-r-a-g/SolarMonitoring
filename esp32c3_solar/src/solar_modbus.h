@@ -7,6 +7,7 @@
  */
 struct SolarData {
   bool valid = false;
+  uint32_t ts = 0;
   char serial[16] = {0};
   uint16_t status_code = 0;
   float pv1_v = 0.0f;

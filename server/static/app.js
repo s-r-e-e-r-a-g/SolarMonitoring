@@ -6,7 +6,14 @@ let currentRange = "24h";
 let currentMetric = "power";
 let currentDailyMode = "kwh";
 let currentBlendedRate = 2.79;
-let historyCache = { series: [], daily: [], stats: {} };
+let filterStart = "";
+let filterEnd = "";
+let filterStatus = "all";
+let activeOnly = false;
+let showMovingAvg = true;
+let smoothCurve = true;
+let logLimit = 25;
+let historyCache = { series: [], recent: [], daily: [], stats: {}, total_points: 0 };
 let latestCache = null;
 let curveChart = null;
 let dailyChart = null;
@@ -241,7 +248,25 @@ function updateLiveUI(payload) {
   updateKsebCalculator(payload);
 }
 
-function updatePeakAndTable(series) {
+function computeRollingAvg(values, windowSize = 7) {
+  return values.map((_, idx) => {
+    const start = Math.max(0, idx - windowSize + 1);
+    const slice = values.slice(start, idx + 1);
+    const sum = slice.reduce((acc, v) => acc + v, 0);
+    return Number((sum / slice.length).toFixed(2));
+  });
+}
+
+function updateFilterSummary() {
+  const parts = [filterStart || filterEnd ? `${filterStart || "…"} → ${filterEnd || "…"}` : currentRange.toUpperCase()];
+  if (filterStatus !== "all") parts.push(filterStatus);
+  if (activeOnly) parts.push(">20W");
+  const total = historyCache.total_points || 0;
+  if (total > 0) parts.push(`${total.toLocaleString("en-IN")} pts`);
+  $("filterSummaryChip").textContent = parts.join(" · ");
+}
+
+function updatePeakAndTable(series, recentSource) {
   let peakW = 0;
   let peakTs = null;
   for (const p of series) {
@@ -254,15 +279,18 @@ function updatePeakAndTable(series) {
   $("peakTodayTime").textContent = peakTs ? `At ${formatTimeIST(peakTs)} IST` : "At — IST";
 
   const tbody = $("streamBody");
-  if (!series.length) {
-    tbody.innerHTML = "<tr><td colspan='8' class='empty-row mono'>No readings in this window yet.</td></tr>";
+  const rows = (recentSource && recentSource.length ? recentSource : series).slice(-logLimit).reverse();
+  $("recentCountChip").textContent = `${rows.length} shown`;
+
+  if (!rows.length) {
+    tbody.innerHTML = "<tr><td colspan='9' class='empty-row mono'>No readings match the current filter.</td></tr>";
     return;
   }
 
-  const recent = series.slice(-8).reverse();
-  tbody.innerHTML = recent
-    .map(
-      (p) => `
+  tbody.innerHTML = rows
+    .map((p) => {
+      const eff = p.pv1_w > 20 && p.ac_w > 0 ? `${Math.min(100, (p.ac_w / p.pv1_w) * 100).toFixed(1)}%` : "—";
+      return `
       <tr>
         <td class="mono">${formatTimeSecIST(p.ts)}</td>
         <td><span class="chip ${p.status_code >= 3 ? "warn" : ""}">${p.status}</span></td>
@@ -270,91 +298,204 @@ function updatePeakAndTable(series) {
         <td class="mono">${Math.round(p.pv1_w)} W</td>
         <td class="mono">${p.grid_v.toFixed(1)}V / ${p.grid_hz.toFixed(2)}Hz</td>
         <td class="mono"><b>${Math.round(p.ac_w)} W</b></td>
+        <td class="mono">${eff}</td>
         <td class="mono">${p.daily_kwh.toFixed(1)} kWh</td>
         <td class="mono">${p.temp_c.toFixed(1)} °C</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
+}
+
+function updateCurveStatsStrip(values, unit, decimals = 0) {
+  const count = values.length;
+  $("chartStatCount").textContent = `${(historyCache.total_points || count).toLocaleString("en-IN")}`;
+  if (!count) {
+    $("chartStatPeak").textContent = "—";
+    $("chartStatAvg").textContent = "—";
+    $("chartStatMin").textContent = "—";
+    return;
+  }
+  const peak = Math.max(...values);
+  const min = Math.min(...values);
+  const avg = values.reduce((a, b) => a + b, 0) / count;
+  const fmt = (v) => `${v.toFixed(decimals)} ${unit}`;
+  $("chartStatPeak").textContent = fmt(peak);
+  $("chartStatAvg").textContent = fmt(avg);
+  $("chartStatMin").textContent = fmt(min);
 }
 
 function renderCurveChart() {
   const ctx = $("curveChart").getContext("2d");
   const series = historyCache.series || [];
   const labels = series.map((p) => formatAxisLabel(p.ts));
+  const tension = smoothCurve ? 0.34 : 0;
+  const ptRadius = series.length < 18 ? 3 : 0;
 
   let datasets = [];
+  let scales = {
+    x: {
+      ticks: { color: "#64748b", maxTicksLimit: 8 },
+      grid: { color: "rgba(148,163,184,0.08)" },
+    },
+    y: {
+      ticks: { color: "#94a3b8" },
+      grid: { color: "rgba(148,163,184,0.08)" },
+      beginAtZero: currentMetric === "power" || currentMetric === "current",
+    },
+  };
+
   if (currentMetric === "power") {
     $("curveTitle").textContent = "Power Generation History";
+    const acVals = series.map((p) => p.ac_w);
+    updateCurveStatsStrip(acVals, "W", 0);
     const gradAc = ctx.createLinearGradient(0, 0, 0, 270);
     gradAc.addColorStop(0, "rgba(245, 158, 11, 0.42)");
     gradAc.addColorStop(1, "rgba(245, 158, 11, 0.0)");
     datasets = [
       {
         label: "AC Output (W)",
-        data: series.map((p) => p.ac_w),
+        data: acVals,
         borderColor: "#fbbf24",
         backgroundColor: gradAc,
         fill: true,
-        tension: 0.35,
+        tension,
         borderWidth: 2.3,
-        pointRadius: series.length < 15 ? 3 : 0,
+        pointRadius: ptRadius,
+        pointHoverRadius: 5,
       },
       {
         label: "PV DC Input (W)",
         data: series.map((p) => p.pv1_w),
         borderColor: "#38bdf8",
-        tension: 0.35,
-        borderWidth: 1.8,
+        tension,
+        borderWidth: 1.7,
         borderDash: [4, 4],
         pointRadius: 0,
+        pointHoverRadius: 4,
       },
     ];
+    if (showMovingAvg && acVals.length >= 4) {
+      datasets.push({
+        label: "AC Trend Avg (W)",
+        data: computeRollingAvg(acVals, 9),
+        borderColor: "#10b981",
+        tension: 0.4,
+        borderWidth: 1.8,
+        pointRadius: 0,
+      });
+    }
   } else if (currentMetric === "voltage") {
-    $("curveTitle").textContent = "PV & Grid Voltage History";
+    $("curveTitle").textContent = "PV DC & Grid AC Voltage (Dual Axis)";
+    const pvVals = series.map((p) => p.pv1_v);
+    updateCurveStatsStrip(pvVals, "V (PV)", 1);
     datasets = [
       {
         label: "PV1 Voltage (V)",
-        data: series.map((p) => p.pv1_v),
+        data: pvVals,
         borderColor: "#38bdf8",
-        tension: 0.3,
-        borderWidth: 2,
-        pointRadius: series.length < 15 ? 3 : 0,
+        yAxisID: "y",
+        tension,
+        borderWidth: 2.1,
+        pointRadius: ptRadius,
       },
       {
         label: "Grid Voltage (V)",
         data: series.map((p) => p.grid_v),
         borderColor: "#10b981",
-        tension: 0.3,
+        yAxisID: "y1",
+        tension,
+        borderWidth: 2.1,
+        pointRadius: ptRadius,
+      },
+    ];
+    scales.y.title = { display: true, text: "PV1 (V)", color: "#38bdf8", font: { size: 11 } };
+    scales.y1 = {
+      position: "right",
+      ticks: { color: "#34d399" },
+      grid: { drawOnChartArea: false },
+      title: { display: true, text: "Grid (V)", color: "#34d399", font: { size: 11 } },
+    };
+  } else if (currentMetric === "current") {
+    $("curveTitle").textContent = "PV & Grid Current History";
+    const pvAmps = series.map((p) => p.pv1_a);
+    updateCurveStatsStrip(pvAmps, "A (PV)", 1);
+    datasets = [
+      {
+        label: "PV1 Current (A)",
+        data: pvAmps,
+        borderColor: "#38bdf8",
+        backgroundColor: "rgba(56, 189, 248, 0.14)",
+        fill: true,
+        tension,
         borderWidth: 2,
-        pointRadius: series.length < 15 ? 3 : 0,
+        pointRadius: ptRadius,
+      },
+      {
+        label: "Grid Current (A)",
+        data: series.map((p) => p.grid_a),
+        borderColor: "#fbbf24",
+        tension,
+        borderWidth: 2,
+        pointRadius: ptRadius,
       },
     ];
   } else if (currentMetric === "freq") {
     $("curveTitle").textContent = "Grid Frequency Stability";
+    const hzVals = series.map((p) => p.grid_hz);
+    updateCurveStatsStrip(hzVals.filter((v) => v > 0), "Hz", 2);
     datasets = [
       {
         label: "Grid Frequency (Hz)",
-        data: series.map((p) => p.grid_hz),
+        data: hzVals,
         borderColor: "#34d399",
-        tension: 0.25,
+        tension,
         borderWidth: 2,
-        pointRadius: series.length < 15 ? 3 : 0,
+        pointRadius: ptRadius,
+      },
+      {
+        label: "Nominal 50.00 Hz",
+        data: hzVals.map(() => 50.0),
+        borderColor: "rgba(148, 163, 184, 0.45)",
+        borderDash: [5, 5],
+        borderWidth: 1.2,
+        pointRadius: 0,
       },
     ];
   } else {
-    $("curveTitle").textContent = "Inverter Core Temperature";
+    $("curveTitle").textContent = "Inverter Core Temperature & Output";
+    const temps = series.map((p) => p.temp_c);
+    updateCurveStatsStrip(temps.filter((v) => v > 0), "°C", 1);
     datasets = [
       {
         label: "Inverter Temp (°C)",
-        data: series.map((p) => p.temp_c),
+        data: temps,
         borderColor: "#fb7185",
         backgroundColor: "rgba(251, 113, 133, 0.16)",
         fill: true,
-        tension: 0.3,
-        borderWidth: 2,
-        pointRadius: series.length < 15 ? 3 : 0,
+        yAxisID: "y",
+        tension,
+        borderWidth: 2.1,
+        pointRadius: ptRadius,
+      },
+      {
+        label: "AC Output (W)",
+        data: series.map((p) => p.ac_w),
+        borderColor: "rgba(251, 191, 36, 0.55)",
+        borderDash: [3, 3],
+        yAxisID: "y1",
+        tension,
+        borderWidth: 1.4,
+        pointRadius: 0,
       },
     ];
+    scales.y.title = { display: true, text: "Temp (°C)", color: "#fb7185", font: { size: 11 } };
+    scales.y1 = {
+      position: "right",
+      beginAtZero: true,
+      ticks: { color: "#fbbf24" },
+      grid: { drawOnChartArea: false },
+      title: { display: true, text: "AC (W)", color: "#fbbf24", font: { size: 11 } },
+    };
   }
 
   if (curveChart) curveChart.destroy();
@@ -365,15 +506,29 @@ function renderCurveChart() {
       responsive: true,
       maintainAspectRatio: false,
       interaction: { mode: "index", intersect: false },
-      plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 12 } } },
-      scales: {
-        x: { ticks: { color: "#64748b", maxTicksLimit: 7 }, grid: { color: "rgba(148,163,184,0.08)" } },
-        y: {
-          ticks: { color: "#94a3b8" },
-          grid: { color: "rgba(148,163,184,0.08)" },
-          beginAtZero: currentMetric === "power",
+      plugins: {
+        legend: { labels: { color: "#cbd5e1", boxWidth: 12, usePointStyle: true } },
+        tooltip: {
+          backgroundColor: "rgba(8, 13, 25, 0.94)",
+          borderColor: "rgba(148, 163, 184, 0.25)",
+          borderWidth: 1,
+          padding: 10,
+          callbacks: {
+            afterBody: (items) => {
+              const idx = items?.[0]?.dataIndex;
+              const p = series[idx];
+              if (!p) return "";
+              const eff = p.pv1_w > 20 ? `${Math.min(100, (p.ac_w / p.pv1_w) * 100).toFixed(1)}%` : "—";
+              return [
+                `Status: ${p.status} · Eff: ${eff}`,
+                `PV: ${p.pv1_v.toFixed(1)}V / ${p.pv1_a.toFixed(1)}A · Grid: ${p.grid_v.toFixed(1)}V / ${p.grid_hz.toFixed(2)}Hz`,
+                `Today: ${p.daily_kwh.toFixed(1)} kWh · Temp: ${p.temp_c.toFixed(1)} °C`,
+              ];
+            },
+          },
         },
       },
+      scales,
     },
   });
 }
@@ -382,22 +537,50 @@ function renderDailyChart() {
   const ctx = $("dailyChart").getContext("2d");
   const daily = historyCache.daily || [];
   const prefs = getKsebPrefs();
-  const isInr = currentDailyMode === "inr";
+  const mode = currentDailyMode;
 
-  const values = daily.map((d) => (isInr ? calcDayKsebValue(d.daily_kwh, prefs) : d.daily_kwh));
+  const values = daily.map((d) => {
+    if (mode === "inr") return calcDayKsebValue(d.daily_kwh, prefs);
+    if (mode === "peak") return Math.round(d.peak_ac_w || 0);
+    return d.daily_kwh;
+  });
   const best = values.reduce((mx, v) => Math.max(mx, v || 0), 0);
-  $("dailyChartTitle").textContent = isInr ? "Estimated Value by Day (₹)" : "Energy by Day (kWh)";
-  $("bestDayChip").textContent =
-    best > 0 ? (isInr ? `Best: ₹${best.toLocaleString("en-IN")}` : `Best: ${best.toFixed(1)} kWh`) : "Best: —";
+  const nonZero = values.filter((v) => v > 0);
+  const avg = nonZero.length ? nonZero.reduce((a, b) => a + b, 0) / nonZero.length : 0;
+  const total = values.reduce((a, b) => a + (b || 0), 0);
+
+  if (mode === "inr") {
+    $("dailyChartTitle").textContent = "Estimated Value by Day (₹)";
+    $("bestDayChip").textContent = best > 0 ? `Best: ₹${best.toLocaleString("en-IN")}` : "Best: —";
+    $("dailyStatAvg").textContent = avg > 0 ? `₹${Math.round(avg).toLocaleString("en-IN")}` : "—";
+    $("dailyStatTotal").textContent = total > 0 ? `₹${Math.round(total).toLocaleString("en-IN")}` : "—";
+  } else if (mode === "peak") {
+    $("dailyChartTitle").textContent = "Peak AC Output by Day (W)";
+    $("bestDayChip").textContent = best > 0 ? `Best: ${best.toLocaleString("en-IN")} W` : "Best: —";
+    $("dailyStatAvg").textContent = avg > 0 ? `${Math.round(avg).toLocaleString("en-IN")} W` : "—";
+    $("dailyStatTotal").textContent = best > 0 ? `${best.toLocaleString("en-IN")} W max` : "—";
+  } else {
+    $("dailyChartTitle").textContent = "Energy by Day (kWh)";
+    $("bestDayChip").textContent = best > 0 ? `Best: ${best.toFixed(1)} kWh` : "Best: —";
+    $("dailyStatAvg").textContent = avg > 0 ? `${avg.toFixed(1)} kWh` : "—";
+    $("dailyStatTotal").textContent = total > 0 ? `${total.toFixed(1)} kWh` : "—";
+  }
+  $("dailyStatDays").textContent = `${nonZero.length} / ${daily.length}d`;
 
   const barGrad = ctx.createLinearGradient(0, 0, 0, 260);
-  if (isInr) {
+  if (mode === "inr") {
     barGrad.addColorStop(0, "rgba(245, 158, 11, 0.92)");
     barGrad.addColorStop(1, "rgba(245, 158, 11, 0.25)");
+  } else if (mode === "peak") {
+    barGrad.addColorStop(0, "rgba(56, 189, 248, 0.92)");
+    barGrad.addColorStop(1, "rgba(56, 189, 248, 0.25)");
   } else {
     barGrad.addColorStop(0, "rgba(16, 185, 129, 0.9)");
     barGrad.addColorStop(1, "rgba(16, 185, 129, 0.25)");
   }
+
+  const borderColor = mode === "inr" ? "#fbbf24" : mode === "peak" ? "#38bdf8" : "#34d399";
+  const avgLineColor = mode === "inr" ? "#fde047" : "#94a3b8";
 
   if (dailyChart) dailyChart.destroy();
   dailyChart = new Chart(ctx, {
@@ -406,27 +589,65 @@ function renderDailyChart() {
       labels: daily.map((d) => d.date.slice(5)),
       datasets: [
         {
-          label: isInr ? "Est. Value (₹)" : "Yield (kWh)",
+          label: mode === "inr" ? "Est. Value (₹)" : mode === "peak" ? "Peak AC (W)" : "Yield (kWh)",
           data: values,
-          backgroundColor: barGrad,
-          borderColor: isInr ? "#fbbf24" : "#34d399",
+          backgroundColor: daily.map((d) =>
+            filterStart && filterStart === d.date && filterEnd === d.date ? "#fde047" : barGrad
+          ),
+          borderColor,
           borderWidth: 1,
           borderRadius: 8,
+          order: 2,
         },
+        ...(avg > 0
+          ? [
+              {
+                type: "line",
+                label: "Daily Avg",
+                data: daily.map(() => Number(avg.toFixed(1))),
+                borderColor: avgLineColor,
+                borderDash: [5, 5],
+                borderWidth: 1.5,
+                pointRadius: 0,
+                order: 1,
+              },
+            ]
+          : []),
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      onClick: (_evt, elements) => {
+        if (!elements || !elements.length) return;
+        const row = daily[elements[0].index];
+        if (!row) return;
+        if (filterStart === row.date && filterEnd === row.date) {
+          filterStart = "";
+          filterEnd = "";
+        } else {
+          filterStart = row.date;
+          filterEnd = row.date;
+        }
+        $("filterStart").value = filterStart;
+        $("filterEnd").value = filterEnd;
+        refreshHistory();
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
+          backgroundColor: "rgba(8, 13, 25, 0.94)",
+          borderColor: "rgba(148, 163, 184, 0.25)",
+          borderWidth: 1,
           callbacks: {
             afterLabel: (ctxItem) => {
               const row = daily[ctxItem.dataIndex];
               if (!row) return "";
               const valInr = calcDayKsebValue(row.daily_kwh, prefs);
-              return `${row.daily_kwh.toFixed(1)} kWh · ₹${valInr} · Peak: ${Math.round(row.peak_ac_w)} W`;
+              return [
+                `${row.daily_kwh.toFixed(1)} kWh · ₹${valInr} · Peak: ${Math.round(row.peak_ac_w)} W`,
+                "Click bar to zoom to this day",
+              ];
             },
           },
         },
@@ -517,12 +738,22 @@ async function refreshLatest() {
   }
 }
 
+function buildHistoryQuery() {
+  const params = new URLSearchParams({ range: currentRange });
+  if (filterStart) params.set("start", filterStart);
+  if (filterEnd) params.set("end", filterEnd);
+  if (filterStatus !== "all") params.set("status", filterStatus);
+  if (activeOnly) params.set("min_w", "20");
+  return params.toString();
+}
+
 async function refreshHistory() {
   try {
-    const res = await fetch(`/api/history?range=${currentRange}`);
+    const res = await fetch(`/api/history?${buildHistoryQuery()}`);
     if (res.ok) {
       historyCache = await res.json();
-      updatePeakAndTable(historyCache.series || []);
+      updateFilterSummary();
+      updatePeakAndTable(historyCache.series || [], historyCache.recent || []);
       renderDiagnostics(historyCache.stats);
       renderCurveChart();
       updateKsebCalculator(latestCache);
@@ -532,6 +763,22 @@ async function refreshHistory() {
   } catch (err) {
     console.error("history fetch failed", err);
   }
+}
+
+function exportFilteredCsv() {
+  const rows = historyCache.series || [];
+  if (!rows.length) return;
+  const header = "ts_utc,status,pv1_v,pv1_a,pv1_w,grid_v,grid_a,grid_hz,ac_w,daily_kwh,total_kwh,temp_c";
+  const lines = rows.map((r) =>
+    [r.ts, r.status, r.pv1_v, r.pv1_a, r.pv1_w, r.grid_v, r.grid_a, r.grid_hz, r.ac_w, r.daily_kwh, r.total_kwh, r.temp_c].join(",")
+  );
+  const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `solar-telemetry-${filterStart || currentRange}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 async function refreshHealth() {
@@ -583,8 +830,56 @@ document.querySelectorAll(".seg-btn").forEach((btn) => {
     document.querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     currentRange = btn.dataset.range;
+    filterStart = "";
+    filterEnd = "";
+    $("filterStart").value = "";
+    $("filterEnd").value = "";
     refreshHistory();
   });
+});
+
+$("filterStart").addEventListener("change", (e) => {
+  filterStart = e.target.value;
+  refreshHistory();
+});
+$("filterEnd").addEventListener("change", (e) => {
+  filterEnd = e.target.value;
+  refreshHistory();
+});
+$("filterStatus").addEventListener("change", (e) => {
+  filterStatus = e.target.value;
+  refreshHistory();
+});
+$("activeOnlyBtn").addEventListener("click", () => {
+  activeOnly = !activeOnly;
+  $("activeOnlyBtn").classList.toggle("active", activeOnly);
+  refreshHistory();
+});
+$("maToggleBtn").addEventListener("click", () => {
+  showMovingAvg = !showMovingAvg;
+  $("maToggleBtn").classList.toggle("active", showMovingAvg);
+  renderCurveChart();
+});
+$("smoothToggleBtn").addEventListener("click", () => {
+  smoothCurve = !smoothCurve;
+  $("smoothToggleBtn").classList.toggle("active", smoothCurve);
+  renderCurveChart();
+});
+$("resetFiltersBtn").addEventListener("click", () => {
+  filterStart = "";
+  filterEnd = "";
+  filterStatus = "all";
+  activeOnly = false;
+  $("filterStart").value = "";
+  $("filterEnd").value = "";
+  $("filterStatus").value = "all";
+  $("activeOnlyBtn").classList.remove("active");
+  refreshHistory();
+});
+$("exportCsvBtn").addEventListener("click", exportFilteredCsv);
+$("logLimit").addEventListener("change", (e) => {
+  logLimit = parseInt(e.target.value, 10) || 25;
+  updatePeakAndTable(historyCache.series || [], historyCache.recent || []);
 });
 
 document.querySelectorAll(".metric-btn").forEach((btn) => {
