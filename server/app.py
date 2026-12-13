@@ -24,6 +24,7 @@ try:
         calc_day_kseb_value,
         decode_fault_flags,
         default_settings,
+        detect_telegram_chat_id,
         fetch_open_meteo,
         mask_settings_for_client,
         send_notifications,
@@ -34,6 +35,7 @@ except ImportError:
         calc_day_kseb_value,
         decode_fault_flags,
         default_settings,
+        detect_telegram_chat_id,
         fetch_open_meteo,
         mask_settings_for_client,
         send_notifications,
@@ -399,7 +401,11 @@ def _run_scheduled_checks() -> None:
     if cfg.get("daily_summary_enabled", True) and state.get("last_summary_date") != today_key:
         sh = int(cfg.get("summary_hour_ist", 18) or 18)
         sm = int(cfg.get("summary_minute_ist", 30) or 30)
-        if (now_ist.hour, now_ist.minute) >= (sh, sm):
+        cooldowns = state.setdefault("cooldowns", {})
+        last_try = float(cooldowns.get("daily_summary_attempt", 0.0) or 0.0)
+        if (now_ist.hour, now_ist.minute) >= (sh, sm) and (time.time() - last_try) >= 900.0:
+            cooldowns["daily_summary_attempt"] = time.time()
+            _save_alert_state(state)
             _dispatch_daily_summary(cfg, state, force=False)
 
     if cfg.get("missed_sunrise_enabled", False) and state.get("last_missed_sunrise_date") != today_key:
@@ -995,6 +1001,36 @@ def get_alert_log():
     }
 
 
+def _summarize_channels(results: list[dict[str, Any]]) -> str:
+    """Build a concise per-channel summary string for UI feedback."""
+    parts = []
+    for r in results:
+        ch = r.get("channel", "channel")
+        parts.append(f"{ch}: OK" if r.get("ok") else f"{ch}: {r.get('error', 'failed')}")
+    return " · ".join(parts)
+
+
+class TelegramDetectIn(BaseModel):
+    """Optional bot token override when clicking Auto-Detect in the Settings UI."""
+
+    bot_token: str | None = None
+
+
+@app.post("/api/alerts/telegram-detect")
+async def telegram_detect(payload: TelegramDetectIn | None = None):
+    """Auto-detect Telegram chat ID from bot updates and save it into settings."""
+    cfg = _load_settings()
+    tok = (payload.bot_token if payload and payload.bot_token else cfg.get("telegram_bot_token", "")) or ""
+    tok = tok.strip()
+    if not tok:
+        return {"ok": False, "detail": "Enter your Telegram Bot Token first."}
+    res = await asyncio.to_thread(detect_telegram_chat_id, tok)
+    if res.get("ok"):
+        updates = SettingsIn(telegram_bot_token=tok, telegram_chat_id=res["chat_id"])
+        _save_settings(updates)
+    return res
+
+
 @app.post("/api/alerts/test")
 async def test_alert():
     """Immediately send a test notification to configured ntfy.sh and Telegram channels."""
@@ -1010,7 +1046,7 @@ async def test_alert():
     )
     if not results:
         return {"ok": False, "detail": "No ntfy topic or Telegram Bot configured yet.", "channels": []}
-    return {"ok": any(r.get("ok") for r in results), "channels": results}
+    return {"ok": any(r.get("ok") for r in results), "detail": _summarize_channels(results), "channels": results}
 
 
 @app.post("/api/alerts/summary-now")
@@ -1018,8 +1054,8 @@ async def trigger_summary_now():
     """Immediately dispatch today's KSEB solar summary notification."""
     cfg = _load_settings()
     state = _load_alert_state()
-    has_channel = bool(cfg.get("ntfy_topic")) or (bool(cfg.get("telegram_bot_token")) and bool(cfg.get("telegram_chat_id")))
+    has_channel = bool(cfg.get("ntfy_topic")) or bool(cfg.get("telegram_bot_token"))
     if not has_channel:
         return {"ok": False, "detail": "No ntfy topic or Telegram Bot configured yet.", "channels": []}
     results = await asyncio.to_thread(_dispatch_daily_summary, cfg, state, True)
-    return {"ok": any(r.get("ok") for r in results), "channels": results}
+    return {"ok": any(r.get("ok") for r in results), "detail": _summarize_channels(results), "channels": results}

@@ -1219,9 +1219,8 @@ document.querySelectorAll(".city-preset").forEach((btn) => {
   });
 });
 
-$("settingsForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  $("settingsStatus").textContent = "Saving…";
+async function persistSettingsForm(silent = false) {
+  if (!silent) $("settingsStatus").textContent = "Saving…";
   const body = {
     alerts_enabled: $("cfgAlertsEnabled").checked,
     daily_summary_enabled: $("cfgSummaryEnabled").checked,
@@ -1251,25 +1250,59 @@ $("settingsForm").addEventListener("submit", async (e) => {
     if (res.ok) {
       const json = await res.json();
       settingsCache = { ...settingsCache, ...json.settings };
-      $("settingsStatus").textContent = "Saved!";
-      $("cfgTgToken").value = "";
+      if (!silent) $("settingsStatus").textContent = "Saved!";
+      if (tok) {
+        $("cfgTgToken").value = "";
+        $("cfgTgHint").textContent = json.settings.has_telegram_token
+          ? `Saved token (${json.settings.telegram_token_preview})`
+          : "Not configured";
+      }
       refreshWeather();
       updateKsebCalculator(latestCache);
       renderCurveChart();
+      return true;
+    }
+    if (!silent) $("settingsStatus").textContent = "Save failed";
+  } catch (_) {
+    if (!silent) $("settingsStatus").textContent = "Network error";
+  }
+  return false;
+}
+
+$("settingsForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await persistSettingsForm(false);
+});
+
+$("detectChatIdBtn").addEventListener("click", async () => {
+  $("settingsStatus").textContent = "Checking Telegram bot…";
+  try {
+    const tok = $("cfgTgToken").value.trim();
+    const res = await fetch("/api/alerts/telegram-detect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tok ? { bot_token: tok } : {}),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      $("cfgTgChatId").value = data.chat_id;
+      $("settingsStatus").textContent = `Detected Chat ID ${data.chat_id} (${data.label}) — saved!`;
+      loadSettings();
     } else {
-      $("settingsStatus").textContent = "Save failed";
+      $("settingsStatus").textContent = data.detail || "Could not detect Chat ID";
     }
   } catch (_) {
-    $("settingsStatus").textContent = "Network error";
+    $("settingsStatus").textContent = "Error querying Telegram";
   }
 });
 
 $("testAlertBtn").addEventListener("click", async () => {
-  $("settingsStatus").textContent = "Sending test…";
+  $("settingsStatus").textContent = "Saving & sending test…";
+  await persistSettingsForm(true);
   try {
     const res = await fetch("/api/alerts/test", { method: "POST" });
     const data = await res.json();
-    $("settingsStatus").textContent = data.ok ? "Test alert delivered!" : data.detail || "Delivery failed";
+    $("settingsStatus").textContent = data.ok ? `Delivered (${data.detail})` : data.detail || "Delivery failed";
     loadAlertLog();
   } catch (_) {
     $("settingsStatus").textContent = "Error sending test";
@@ -1277,11 +1310,12 @@ $("testAlertBtn").addEventListener("click", async () => {
 });
 
 $("summaryNowBtn").addEventListener("click", async () => {
-  $("settingsStatus").textContent = "Sending summary…";
+  $("settingsStatus").textContent = "Saving & sending summary…";
+  await persistSettingsForm(true);
   try {
     const res = await fetch("/api/alerts/summary-now", { method: "POST" });
     const data = await res.json();
-    $("settingsStatus").textContent = data.ok ? "Summary sent!" : data.detail || "Delivery failed";
+    $("settingsStatus").textContent = data.ok ? `Summary sent (${data.detail})` : data.detail || "Delivery failed";
     loadAlertLog();
   } catch (_) {
     $("settingsStatus").textContent = "Error sending summary";

@@ -588,8 +588,11 @@
             </div>
             <div class="field">
               <label for="cfgTgChatId">Telegram Chat ID</label>
-              <input id="cfgTgChatId" class="dark-input mono" type="text" placeholder="e.g. 123456789" />
-              <span class="field-hint">From @userinfobot</span>
+              <div class="daily-head-right" style="flex-wrap:nowrap">
+                <input id="cfgTgChatId" class="dark-input mono" type="text" placeholder="e.g. 123456789" />
+                <button id="detectChatIdBtn" class="btn-ghost compact-btn" type="button" title="Message your bot first, then click to auto-fill Chat ID">Auto-Detect</button>
+              </div>
+              <span class="field-hint">Send 'hi' to your bot first, then click Auto-Detect</span>
             </div>
           </div>
           <div class="modal-grid3">
@@ -663,6 +666,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/app.js?v=13"></script>
 </body>
 </html>

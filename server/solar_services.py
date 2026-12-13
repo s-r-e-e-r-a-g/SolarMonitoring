@@ -229,6 +229,77 @@ def calc_day_kseb_value(day_kwh: float, usage_kwh: float = 220.0, surplus_rate: 
     return round(offset_kwh * effective_bill_rate + surplus_kwh * float(surplus_rate or 2.79))
 
 
+def _normalize_telegram_token(raw_token: str) -> str:
+    """Clean whitespace or accidental 'bot' URL prefix from a BotFather token."""
+    tok = str(raw_token or "").strip()
+    if tok.lower().startswith("bot") and ":" in tok and tok[3:tok.index(":")].isdigit():
+        tok = tok[3:]
+    return tok
+
+
+def _format_http_error(exc: Exception) -> str:
+    """Extract readable API error descriptions from urllib HTTPError responses."""
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            body = exc.read().decode("utf-8", errors="replace").strip()
+            parsed = json.loads(body)
+            desc = parsed.get("description") or parsed.get("error")
+            if desc:
+                return f"HTTP {exc.code}: {desc}"
+        except Exception:
+            pass
+        return f"HTTP {exc.code}: {exc.reason}"
+    return str(exc)
+
+
+def detect_telegram_chat_id(bot_token: str) -> dict[str, Any]:
+    """Verify bot token via getMe and extract the latest chat.id from getUpdates."""
+    tok = _normalize_telegram_token(bot_token)
+    if not tok or ":" not in tok:
+        return {"ok": False, "detail": "Invalid Bot Token format (expected 123456789:ABC...)."}
+
+    base = f"https://api.telegram.org/bot{urllib.parse.quote(tok, safe=':-_')}"
+    bot_username = ""
+    try:
+        with urllib.request.urlopen(f"{base}/getMe", timeout=8.0) as resp:
+            me = json.loads(resp.read().decode("utf-8"))
+        if not me.get("ok"):
+            return {"ok": False, "detail": me.get("description", "Bot authentication failed.")}
+        bot_username = me.get("result", {}).get("username", "")
+    except Exception as exc:
+        return {"ok": False, "detail": f"Bot token check failed — {_format_http_error(exc)}"}
+
+    try:
+        with urllib.request.urlopen(f"{base}/getUpdates?limit=25", timeout=8.0) as resp:
+            updates = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        return {"ok": False, "detail": f"Could not fetch updates — {_format_http_error(exc)}"}
+
+    for upd in reversed(updates.get("result") or []):
+        chat = (
+            (upd.get("message") or {}).get("chat")
+            or (upd.get("edited_message") or {}).get("chat")
+            or (upd.get("channel_post") or {}).get("chat")
+            or (upd.get("my_chat_member") or {}).get("chat")
+        )
+        if chat and chat.get("id") is not None:
+            handle = chat.get("username")
+            label = f"@{handle}" if handle else (chat.get("title") or chat.get("first_name") or "User")
+            return {
+                "ok": True,
+                "chat_id": str(chat["id"]),
+                "label": label,
+                "bot_username": bot_username,
+            }
+
+    bot_tag = f"@{bot_username}" if bot_username else "your bot"
+    return {
+        "ok": False,
+        "bot_username": bot_username,
+        "detail": f"Connected to {bot_tag}, but no messages yet. Open {bot_tag} in Telegram, tap Start / send 'hi', then click Auto-Detect again.",
+    }
+
+
 def send_notifications(
     cfg: dict[str, Any],
     title: str,
@@ -260,9 +331,9 @@ def send_notifications(
             with urllib.request.urlopen(req, timeout=8.0) as resp:
                 results.append({"channel": "ntfy", "ok": 200 <= resp.status < 300, "status": resp.status})
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            results.append({"channel": "ntfy", "ok": False, "error": str(exc)})
+            results.append({"channel": "ntfy", "ok": False, "error": _format_http_error(exc)})
 
-    bot_token = str(cfg.get("telegram_bot_token", "") or "").strip()
+    bot_token = _normalize_telegram_token(cfg.get("telegram_bot_token", ""))
     chat_id = str(cfg.get("telegram_chat_id", "") or "").strip()
     if bot_token and chat_id:
         tg_url = f"https://api.telegram.org/bot{urllib.parse.quote(bot_token, safe=':-_')}/sendMessage"
@@ -277,7 +348,15 @@ def send_notifications(
             with urllib.request.urlopen(req, timeout=8.0) as resp:
                 results.append({"channel": "telegram", "ok": 200 <= resp.status < 300, "status": resp.status})
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            results.append({"channel": "telegram", "ok": False, "error": str(exc)})
+            results.append({"channel": "telegram", "ok": False, "error": _format_http_error(exc)})
+    elif bot_token and not chat_id:
+        results.append(
+            {
+                "channel": "telegram",
+                "ok": False,
+                "error": "Telegram Chat ID is blank — message your bot on Telegram and click Auto-Detect",
+            }
+        )
 
     return results
 
