@@ -271,10 +271,12 @@ void handleApiSolar() {
   const unsigned long ka_next_s =
       (elapsed_touch_ms >= ka_interval_ms) ? 0UL : (ka_interval_ms - elapsed_touch_ms) / 1000UL;
 
-  char buf[720];
+  char buf[900];
   snprintf(buf, sizeof(buf),
-           "{\"valid\":%s,\"serial\":\"%s\",\"status\":\"%s\","
+           "{\"valid\":%s,\"fw_version\":\"%s\",\"serial\":\"%s\",\"status\":\"%s\","
+           "\"fault_w1\":%lu,\"fault_w2\":%lu,"
            "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
+           "\"pv2_v\":%.1f,\"pv2_a\":%.1f,\"pv2_w\":%.1f,"
            "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
            "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f,"
            "\"wifi_ok\":%s,\"ntp_ok\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,"
@@ -282,8 +284,11 @@ void handleApiSolar() {
            "\"inv_age_s\":%ld,\"poll_ok\":%lu,\"poll_fail\":%lu,"
            "\"up_ok\":%lu,\"up_fail\":%lu,\"retry_q\":%u,"
            "\"heap_kb\":%lu,\"uptime_s\":%lu,\"dashboard_url\":\"%s\"}",
-           d.valid ? "true" : "false", d.serial, solarStatusText(d.status_code),
+           d.valid ? "true" : "false", kSolarFwVersion, d.serial, solarStatusText(d.status_code),
+           static_cast<unsigned long>(d.fault_w1),
+           static_cast<unsigned long>(d.fault_w2),
            d.pv1_v, d.pv1_a, d.pv1_w,
+           d.pv2_v, d.pv2_a, d.pv2_w,
            d.grid_v, d.grid_a, d.grid_hz,
            d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c,
            WiFi.status() == WL_CONNECTED ? "true" : "false",

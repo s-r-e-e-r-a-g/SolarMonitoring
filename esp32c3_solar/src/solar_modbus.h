@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 
+/** Firmware version string exposed via /api/solar. */
+constexpr const char* kSolarFwVersion = "2.1.0";
+
 /**
  * Decoded live telemetry from the UTL GT-4-GXS1 solar inverter.
  */
@@ -10,9 +13,14 @@ struct SolarData {
   uint32_t ts = 0;
   char serial[16] = {0};
   uint16_t status_code = 0;
+  uint32_t fault_w1 = 0;
+  uint32_t fault_w2 = 0;
   float pv1_v = 0.0f;
   float pv1_a = 0.0f;
   float pv1_w = 0.0f;
+  float pv2_v = 0.0f;
+  float pv2_a = 0.0f;
+  float pv2_w = 0.0f;
   float grid_v = 0.0f;
   float grid_a = 0.0f;
   float grid_hz = 0.0f;

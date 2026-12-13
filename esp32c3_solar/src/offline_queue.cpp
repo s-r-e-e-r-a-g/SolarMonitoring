@@ -7,16 +7,21 @@ namespace {
 
 constexpr const char* kQueuePath = "/queue.bin";
 constexpr const char* kHeadPath = "/qhead.bin";
-constexpr uint32_t kRecordMagic = 0x534F4C31UL;
+constexpr uint32_t kRecordMagic = 0x534F4C32UL;
 
 struct __attribute__((packed)) QueuedRecord {
   uint32_t magic;
   uint32_t ts;
   uint16_t status_code;
   uint16_t reserved;
+  uint32_t fault_w1;
+  uint32_t fault_w2;
   float pv1_v;
   float pv1_a;
   float pv1_w;
+  float pv2_v;
+  float pv2_a;
+  float pv2_w;
   float grid_v;
   float grid_a;
   float grid_hz;
@@ -92,9 +97,14 @@ QueuedRecord toRecord(const SolarData& d) {
   rec.magic = kRecordMagic;
   rec.ts = d.ts;
   rec.status_code = d.status_code;
+  rec.fault_w1 = d.fault_w1;
+  rec.fault_w2 = d.fault_w2;
   rec.pv1_v = d.pv1_v;
   rec.pv1_a = d.pv1_a;
   rec.pv1_w = d.pv1_w;
+  rec.pv2_v = d.pv2_v;
+  rec.pv2_a = d.pv2_a;
+  rec.pv2_w = d.pv2_w;
   rec.grid_v = d.grid_v;
   rec.grid_a = d.grid_a;
   rec.grid_hz = d.grid_hz;
@@ -111,9 +121,14 @@ SolarData fromRecord(const QueuedRecord& rec) {
   d.valid = true;
   d.ts = rec.ts;
   d.status_code = rec.status_code;
+  d.fault_w1 = rec.fault_w1;
+  d.fault_w2 = rec.fault_w2;
   d.pv1_v = rec.pv1_v;
   d.pv1_a = rec.pv1_a;
   d.pv1_w = rec.pv1_w;
+  d.pv2_v = rec.pv2_v;
+  d.pv2_a = rec.pv2_a;
+  d.pv2_w = rec.pv2_w;
   d.grid_v = rec.grid_v;
   d.grid_a = rec.grid_a;
   d.grid_hz = rec.grid_hz;

@@ -3,12 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#050811" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solar Observatory · UTL GT-4-GXS1</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
 </head>
 <body>
   <div class="bg-grid" aria-hidden="true"></div>
@@ -52,6 +58,10 @@
       </div>
 
       <div class="topbar-actions">
+        <button id="weatherChip" class="weather-pill mono" type="button" title="Local solar weather & irradiance (click to configure)">
+          ☀ —
+        </button>
+
         <div id="livePill" class="status-pill offline">
           <span class="pulse-dot"></span>
           <span id="liveText">Waiting for telemetry</span>
@@ -67,6 +77,17 @@
           <button class="seg-btn" data-range="all">All</button>
         </div>
 
+        <button id="installAppBtn" class="btn-ghost accent compact-btn" type="button" hidden title="Install Solar Observatory app">
+          + App
+        </button>
+
+        <button id="settingsBtn" class="icon-btn" title="Alerts, Weather & ROI Setup" aria-label="Settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+
         <button id="refreshBtn" class="icon-btn" title="Refresh now" aria-label="Refresh telemetry">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -78,6 +99,12 @@
   </header>
 
   <main class="shell">
+    <!-- Active Fault / Over-Voltage Alert Banner -->
+    <div id="faultBanner" class="fault-banner" hidden>
+      <span class="chip warn">INVERTER ALERT</span>
+      <span id="faultBannerText" class="mono">—</span>
+    </div>
+
     <!-- Hero Telemetry Deck -->
     <section class="hero-grid">
       <!-- Radial Power Gauge Card -->
@@ -250,6 +277,7 @@
         <button id="activeOnlyBtn" class="toggle-pill" type="button" title="Hide 0W night samples">Active &gt; 20W</button>
         <button id="maToggleBtn" class="toggle-pill active" type="button" title="Toggle rolling trend average">Trend Avg</button>
         <button id="smoothToggleBtn" class="toggle-pill active" type="button" title="Toggle curve smoothing">Smooth</button>
+        <button id="cloudToggleBtn" class="toggle-pill" type="button" title="Overlay hourly Open-Meteo cloud cover %">Clouds %</button>
       </div>
       <div class="filter-actions">
         <span id="filterSummaryChip" class="chip subtle mono">24H · All</span>
@@ -258,24 +286,31 @@
       </div>
     </section>
 
-    <!-- Charts Section -->
+    <!-- Charts Section (Apache ECharts) -->
     <section class="charts-grid">
       <article class="card chart-card">
         <div class="card-head">
           <div>
-            <span class="eyebrow">Telemetry Curve</span>
+            <span class="eyebrow">Telemetry Curve · Pinch/Scroll Zoom</span>
             <h2 id="curveTitle">Power Generation History</h2>
           </div>
-          <div class="segmented small" role="group" aria-label="Chart metric">
-            <button class="metric-btn active" data-metric="power">Power</button>
-            <button class="metric-btn" data-metric="voltage">Voltage</button>
-            <button class="metric-btn" data-metric="current">Current</button>
-            <button class="metric-btn" data-metric="freq">Hz</button>
-            <button class="metric-btn" data-metric="temp">Temp</button>
+          <div class="daily-head-right">
+            <select id="compareSelect" class="dark-input compact mono" aria-label="Compare curve overlay" title="Overlay yesterday or best day curve">
+              <option value="off">Compare: Off</option>
+              <option value="yesterday">vs Yesterday</option>
+              <option value="best">vs Best Day</option>
+            </select>
+            <div class="segmented small" role="group" aria-label="Chart metric">
+              <button class="metric-btn active" data-metric="power">Power</button>
+              <button class="metric-btn" data-metric="voltage">Voltage</button>
+              <button class="metric-btn" data-metric="current">Current</button>
+              <button class="metric-btn" data-metric="freq">Hz</button>
+              <button class="metric-btn" data-metric="temp">Temp</button>
+            </div>
           </div>
         </div>
         <div class="chart-box">
-          <canvas id="curveChart"></canvas>
+          <div id="curveChart" class="echart-canvas"></div>
         </div>
         <div class="chart-stats-strip">
           <div class="chart-stat"><span class="kpi-label">Peak</span><b id="chartStatPeak" class="mono">—</b></div>
@@ -301,7 +336,7 @@
           </div>
         </div>
         <div class="chart-box">
-          <canvas id="dailyChart"></canvas>
+          <div id="dailyChart" class="echart-canvas"></div>
         </div>
         <div class="chart-stats-strip three">
           <div class="chart-stat"><span class="kpi-label">Avg / Day</span><b id="dailyStatAvg" class="mono">—</b></div>
@@ -311,12 +346,12 @@
       </article>
     </section>
 
-    <!-- KSEB (Kerala) Solar Value Calculator -->
+    <!-- KSEB (Kerala) Solar Value & ROI Calculator -->
     <section class="card kseb-card">
       <div class="card-head">
         <div>
-          <span class="eyebrow">Kerala · KSEB LT-1A Net Metering</span>
-          <h2>Solar Estimated Value &amp; Surplus Breakdown</h2>
+          <span class="eyebrow">Kerala · KSEB LT-1A Net Metering &amp; Payback</span>
+          <h2>Solar Estimated Value, Bi-Monthly Cycle &amp; ROI</h2>
         </div>
         <span id="ksebBlendedChip" class="chip amber mono">Blended: — ₹/kWh</span>
       </div>
@@ -363,7 +398,7 @@
         </div>
       </div>
 
-      <div class="kseb-actual-strip">
+      <div class="kseb-actual-strip four">
         <div class="mini-stat">
           <span class="kpi-label">Today's Estimated Value</span>
           <span id="ksebTodayBig" class="mini-val mono">₹0</span>
@@ -375,9 +410,15 @@
           <span id="ksebTrackedMonthSub" class="kpi-foot mono">0.0 kWh (0 days)</span>
         </div>
         <div class="mini-stat">
-          <span class="kpi-label">Estimated Lifetime Value</span>
-          <span id="ksebLifetimeInr" class="mini-val mono">₹0</span>
-          <span id="ksebLifetimeSub" class="kpi-foot mono">0.0 kWh total</span>
+          <span class="kpi-label">2-Mo KSEB Billing Cycle</span>
+          <span id="ksebCycleInr" class="mini-val mono">₹0</span>
+          <span id="ksebCycleSub" class="kpi-foot mono">0.0 kWh (current cycle)</span>
+        </div>
+        <div class="mini-stat">
+          <span class="kpi-label">System Payback (ROI)</span>
+          <span id="ksebLifetimeInr" class="mini-val mono">0.0%</span>
+          <span id="ksebLifetimeSub" class="kpi-foot mono">₹0 of ₹2,40,000</span>
+          <div class="roi-track"><div id="roiBar" class="roi-fill" style="width:0%"></div></div>
         </div>
       </div>
     </section>
@@ -412,7 +453,7 @@
           <div class="mini-stat">
             <span class="kpi-label">Grid Voltage Range</span>
             <span id="diagGridRange" class="mini-val mono">— V</span>
-            <span class="kpi-foot mono">Min – Max in window</span>
+            <span id="diagGridSpikes" class="kpi-foot mono">0 spikes (≥250V) · 0 faults</span>
           </div>
           <div class="mini-stat">
             <span class="kpi-label">Core Thermal Range</span>
@@ -433,7 +474,10 @@
             <span class="eyebrow">Day-by-Day Ledger</span>
             <h2>Each Day Estimated Value (30D)</h2>
           </div>
-          <span id="monthTrackedChip" class="chip subtle mono">0 days tracked</span>
+          <div class="daily-head-right">
+            <button id="exportDailyCsvBtn" class="btn-ghost compact-btn" type="button">Ledger CSV</button>
+            <span id="monthTrackedChip" class="chip subtle mono">0 days tracked</span>
+          </div>
         </div>
 
         <div class="table-scroll">
@@ -504,6 +548,121 @@
     </footer>
   </main>
 
-  <script src="/static/app.js?v=10"></script>
+  <!-- Alerts, Weather & ROI Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="card-head">
+        <div>
+          <span class="eyebrow">Notifications, Weather &amp; KSEB ROI</span>
+          <h2 id="settingsModalTitle">System &amp; Alert Configuration</h2>
+        </div>
+        <button id="closeSettingsBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <form id="settingsForm" class="modal-body">
+        <div class="modal-section">
+          <h3>Push Alerts &amp; Evening Summary</h3>
+          <div class="toggle-grid">
+            <label class="chk-row"><input id="cfgAlertsEnabled" type="checkbox" checked /> Enable fault, temp &amp; voltage alerts</label>
+            <label class="chk-row"><input id="cfgSummaryEnabled" type="checkbox" checked /> Daily sunset summary (IST)</label>
+            <label class="chk-row"><input id="cfgMissedSunrise" type="checkbox" /> Warn if 0 W past 09:30 IST</label>
+          </div>
+          <div class="modal-grid2">
+            <div class="field">
+              <label for="cfgNtfyTopic">ntfy.sh Topic (free Android/iOS app)</label>
+              <input id="cfgNtfyTopic" class="dark-input mono" type="text" placeholder="e.g. sreerag-solar-alerts" />
+              <span class="field-hint">Subscribe to this topic in the ntfy app</span>
+            </div>
+            <div class="field">
+              <label for="cfgSummaryTime">Sunset Summary Time (IST)</label>
+              <div class="modal-grid2 compact-gap">
+                <input id="cfgSummaryHour" class="dark-input mono" type="number" min="16" max="22" value="18" title="Hour (24h IST)" />
+                <input id="cfgSummaryMin" class="dark-input mono" type="number" min="0" max="59" value="30" title="Minute" />
+              </div>
+              <span class="field-hint">Hour (16–22) · Minute (00–59)</span>
+            </div>
+            <div class="field">
+              <label for="cfgTgToken">Telegram Bot Token (optional)</label>
+              <input id="cfgTgToken" class="dark-input mono" type="password" autocomplete="off" placeholder="Leave blank to keep unchanged" />
+              <span id="cfgTgHint" class="field-hint">Not configured</span>
+            </div>
+            <div class="field">
+              <label for="cfgTgChatId">Telegram Chat ID</label>
+              <input id="cfgTgChatId" class="dark-input mono" type="text" placeholder="e.g. 123456789" />
+              <span class="field-hint">From @userinfobot</span>
+            </div>
+          </div>
+          <div class="modal-grid3">
+            <div class="field">
+              <label for="cfgTempWarn">Temp Alert (°C)</label>
+              <input id="cfgTempWarn" class="dark-input mono" type="number" min="40" max="95" step="1" value="70" />
+            </div>
+            <div class="field">
+              <label for="cfgGridHigh">Grid High (V)</label>
+              <input id="cfgGridHigh" class="dark-input mono" type="number" min="240" max="275" step="1" value="253" />
+            </div>
+            <div class="field">
+              <label for="cfgGridLow">Grid Low (V)</label>
+              <input id="cfgGridLow" class="dark-input mono" type="number" min="150" max="220" step="1" value="195" />
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <h3>Site Weather &amp; KSEB ROI</h3>
+          <div class="preset-row">
+            <button type="button" class="toggle-pill city-preset" data-name="Kochi, Kerala" data-lat="10.0159" data-lon="76.3419">Kochi</button>
+            <button type="button" class="toggle-pill city-preset" data-name="Thiruvananthapuram, Kerala" data-lat="8.5241" data-lon="76.9366">Trivandrum</button>
+            <button type="button" class="toggle-pill city-preset" data-name="Kozhikode, Kerala" data-lat="11.2588" data-lon="75.7804">Kozhikode</button>
+            <button type="button" class="toggle-pill city-preset" data-name="Thrissur, Kerala" data-lat="10.5276" data-lon="76.2144">Thrissur</button>
+          </div>
+          <div class="modal-grid3">
+            <div class="field">
+              <label for="cfgLocName">Location Label</label>
+              <input id="cfgLocName" class="dark-input mono" type="text" value="Kochi, Kerala" />
+            </div>
+            <div class="field">
+              <label for="cfgLat">Latitude</label>
+              <input id="cfgLat" class="dark-input mono" type="number" step="0.0001" value="10.0159" />
+            </div>
+            <div class="field">
+              <label for="cfgLon">Longitude</label>
+              <input id="cfgLon" class="dark-input mono" type="number" step="0.0001" value="76.3419" />
+            </div>
+          </div>
+          <div class="modal-grid2" style="margin-top:10px">
+            <div class="field">
+              <label for="cfgSysCost">Net System Cost (₹)</label>
+              <input id="cfgSysCost" class="dark-input mono" type="number" min="0" step="1000" value="240000" />
+              <span class="field-hint">After subsidy, used for ROI %</span>
+            </div>
+            <div class="field">
+              <label for="cfgCycleStart">KSEB Cycle Start Date</label>
+              <input id="cfgCycleStart" class="dark-input mono" type="date" />
+              <span class="field-hint">Optional last meter reading date</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <div class="daily-head-right">
+            <button id="testAlertBtn" class="btn-ghost" type="button">Send Test Alert</button>
+            <button id="summaryNowBtn" class="btn-ghost" type="button">Send Summary Now</button>
+          </div>
+          <div class="daily-head-right">
+            <span id="settingsStatus" class="mono muted"></span>
+            <button id="saveSettingsBtn" class="btn-ghost accent" type="submit">Save Settings</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <h3>Recent Alert Dispatches</h3>
+          <div id="alertLogBox" class="alert-log-box mono">No alerts dispatched yet.</div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=11"></script>
 </body>
 </html>

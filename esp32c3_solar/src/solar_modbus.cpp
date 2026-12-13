@@ -124,6 +124,16 @@ bool fetchSolarData(const char* host, uint16_t port, uint8_t slave, SolarData& o
       readHoldingRegisters(client, slave, 59, 32, status_regs) &&
       readHoldingRegisters(client, slave, 109, 2, pv_regs);
 
+  uint16_t fault_regs[4] = {0};
+  uint16_t pv2_regs[2] = {0};
+  bool got_fault_regs = false;
+  bool got_pv2_regs = false;
+  if (ok) {
+    // Optional extended Deye/UTL diagnostic registers (safe fallback to 0 if unsupported).
+    got_fault_regs = readHoldingRegisters(client, slave, 103, 4, fault_regs);
+    got_pv2_regs = readHoldingRegisters(client, slave, 111, 2, pv2_regs);
+  }
+
   client.stop();
   if (!ok) {
     return false;
@@ -146,6 +156,20 @@ bool fetchSolarData(const char* host, uint16_t port, uint8_t slave, SolarData& o
   out.pv1_v = pv_regs[0] * 0.1f;
   out.pv1_a = pv_regs[1] * 0.1f;
   out.pv1_w = out.pv1_v * out.pv1_a;
+
+  if (got_fault_regs) {
+    out.fault_w1 = (static_cast<uint32_t>(fault_regs[1]) << 16) | fault_regs[0];
+    out.fault_w2 = (static_cast<uint32_t>(fault_regs[3]) << 16) | fault_regs[2];
+  }
+  if (got_pv2_regs) {
+    const float v2 = pv2_regs[0] * 0.1f;
+    const float a2 = pv2_regs[1] * 0.1f;
+    if (v2 >= 0.0f && v2 <= 1000.0f && a2 >= 0.0f && a2 <= 50.0f) {
+      out.pv2_v = v2;
+      out.pv2_a = a2;
+      out.pv2_w = v2 * a2;
+    }
+  }
   out.valid = true;
   return true;
 }

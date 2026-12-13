@@ -57,26 +57,36 @@ String deriveDashboardUrl(const String& ingest_url) {
 }
 
 String serializeReadingJson(const SolarData& d) {
-  char body[416];
+  char body[560];
   if (d.ts > 1700000000UL) {
     snprintf(body, sizeof(body),
              "{\"ts\":%lu,\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
+             "\"fault_w1\":%lu,\"fault_w2\":%lu,"
              "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
+             "\"pv2_v\":%.1f,\"pv2_a\":%.1f,\"pv2_w\":%.1f,"
              "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
              "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f}",
              static_cast<unsigned long>(d.ts),
              d.serial, d.status_code, solarStatusText(d.status_code),
+             static_cast<unsigned long>(d.fault_w1),
+             static_cast<unsigned long>(d.fault_w2),
              d.pv1_v, d.pv1_a, d.pv1_w,
+             d.pv2_v, d.pv2_a, d.pv2_w,
              d.grid_v, d.grid_a, d.grid_hz,
              d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
   } else {
     snprintf(body, sizeof(body),
              "{\"serial\":\"%s\",\"status_code\":%u,\"status\":\"%s\","
+             "\"fault_w1\":%lu,\"fault_w2\":%lu,"
              "\"pv1_v\":%.1f,\"pv1_a\":%.1f,\"pv1_w\":%.1f,"
+             "\"pv2_v\":%.1f,\"pv2_a\":%.1f,\"pv2_w\":%.1f,"
              "\"grid_v\":%.1f,\"grid_a\":%.1f,\"grid_hz\":%.2f,"
              "\"ac_w\":%.1f,\"daily_kwh\":%.1f,\"total_kwh\":%.1f,\"temp_c\":%.1f}",
              d.serial, d.status_code, solarStatusText(d.status_code),
+             static_cast<unsigned long>(d.fault_w1),
+             static_cast<unsigned long>(d.fault_w2),
              d.pv1_v, d.pv1_a, d.pv1_w,
+             d.pv2_v, d.pv2_a, d.pv2_w,
              d.grid_v, d.grid_a, d.grid_hz,
              d.ac_w, d.daily_kwh, d.total_kwh, d.temp_c);
   }
@@ -100,7 +110,7 @@ bool uploadSolarBatch(const SolarData* items, size_t count, const String& ingest
   }
   String batch_url = deriveDashboardUrl(ingest_url) + "/api/ingest/batch";
   String body;
-  body.reserve(count * 260 + 24);
+  body.reserve(count * 360 + 24);
   body = "{\"items\":[";
   for (size_t i = 0; i < count; ++i) {
     if (i > 0) body += ",";
