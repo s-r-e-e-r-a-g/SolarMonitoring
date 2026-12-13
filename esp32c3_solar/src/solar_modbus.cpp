@@ -1,5 +1,6 @@
 #include "solar_modbus.h"
 
+#include <WiFi.h>
 #include <WiFiClient.h>
 
 namespace {
@@ -147,4 +148,58 @@ bool fetchSolarData(const char* host, uint16_t port, uint8_t slave, SolarData& o
   out.pv1_w = out.pv1_v * out.pv1_a;
   out.valid = true;
   return true;
+}
+
+bool discoverInverterHost(uint16_t port, uint8_t slave, const String& skip_host,
+                          String& found_host, SolarData& out,
+                          void (*tick_cb)()) {
+  if (WiFi.status() != WL_CONNECTED) {
+    return false;
+  }
+
+  // Fast path: check the bridge's router-assigned DHCP hostname before scanning /24.
+  IPAddress dns_ip;
+  if (WiFi.hostByName("MSWBL2213.domain.name", dns_ip)) {
+    const String dns_str = dns_ip.toString();
+    if (dns_str != skip_host && fetchSolarData(dns_str.c_str(), port, slave, out)) {
+      found_host = dns_str;
+      return true;
+    }
+  }
+
+  const IPAddress local_ip = WiFi.localIP();
+  const IPAddress gw_ip = WiFi.gatewayIP();
+  if (local_ip[0] == 0) {
+    return false;
+  }
+
+  for (int last_octet = 1; last_octet <= 254; ++last_octet) {
+    if (tick_cb && (last_octet % 4 == 0)) {
+      tick_cb();
+    }
+    if (WiFi.status() != WL_CONNECTED) {
+      return false;
+    }
+    if (last_octet == local_ip[3] || last_octet == gw_ip[3]) {
+      continue;
+    }
+
+    IPAddress candidate(local_ip[0], local_ip[1], local_ip[2], last_octet);
+    const String cand_str = candidate.toString();
+    if (cand_str == skip_host) {
+      continue;
+    }
+
+    WiFiClient probe;
+    if (!probe.connect(candidate, port, 120)) {
+      continue;
+    }
+    probe.stop();
+
+    if (fetchSolarData(cand_str.c_str(), port, slave, out)) {
+      found_host = cand_str;
+      return true;
+    }
+  }
+  return false;
 }

@@ -30,3 +30,11 @@ const char* solarStatusText(uint16_t code);
  * Poll the solar Wi-Fi bridge over TCP using Modbus RTU FC03 and populate `out`.
  */
 bool fetchSolarData(const char* host, uint16_t port, uint8_t slave, SolarData& out);
+
+/**
+ * Scan the local Wi-Fi subnet for a Modbus bridge on `port` that responds
+ * to `slave`, returning true and populating `found_host` + `out` on success.
+ */
+bool discoverInverterHost(uint16_t port, uint8_t slave, const String& skip_host,
+                          String& found_host, SolarData& out,
+                          void (*tick_cb)() = nullptr);

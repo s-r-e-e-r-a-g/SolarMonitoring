@@ -1,4 +1,4 @@
-"""Read live solar telemetry from UTL GT-4-GXS1 via MIIGAN Wi-Fi bridge (192.168.1.84:8899)."""
+"""Read live solar telemetry from UTL GT-4-GXS1 via MIIGAN Wi-Fi bridge (192.168.1.72:8899)."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ import struct
 import time
 import urllib.request
 
-DEFAULT_HOST = "192.168.1.84"
+DEFAULT_HOST = "192.168.1.72"
 DEFAULT_PORT = 8899
 DEFAULT_SLAVE = 1
 

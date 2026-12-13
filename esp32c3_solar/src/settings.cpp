@@ -13,7 +13,7 @@
 #define WIFI_PASSWORD ""
 #endif
 #ifndef INVERTER_HOST
-#define INVERTER_HOST "192.168.1.84"
+#define INVERTER_HOST "192.168.1.72"
 #endif
 #ifndef INVERTER_PORT
 #define INVERTER_PORT 8899
