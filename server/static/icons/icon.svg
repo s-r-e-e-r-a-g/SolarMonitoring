@@ -1,21 +1,60 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <rect width="128" height="128" rx="28" fill="#050811"/>
-  <circle cx="64" cy="64" r="46" fill="#F59E0B" fill-opacity="0.1"/>
-  <circle cx="64" cy="64" r="24" fill="url(#sg)"/>
-  <g stroke="#FBBF24" stroke-width="6" stroke-linecap="round">
-    <line x1="64" y1="14" x2="64" y2="26"/>
-    <line x1="64" y1="102" x2="64" y2="114"/>
-    <line x1="14" y1="64" x2="26" y2="64"/>
-    <line x1="102" y1="64" x2="114" y2="64"/>
-    <line x1="28.6" y1="28.6" x2="37.1" y2="37.1"/>
-    <line x1="90.9" y1="90.9" x2="99.4" y2="99.4"/>
-    <line x1="99.4" y1="28.6" x2="90.9" y2="37.1"/>
-    <line x1="37.1" y1="90.9" x2="28.6" y2="99.4"/>
-  </g>
   <defs>
-    <linearGradient id="sg" x1="40" y1="40" x2="88" y2="88" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FEF08A"/>
-      <stop offset="1" stop-color="#F59E0B"/>
+    <linearGradient id="soBg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#111C33"/>
+      <stop offset="1" stop-color="#050811"/>
     </linearGradient>
+    <linearGradient id="soBorder" x1="18" y1="10" x2="110" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FBBF24" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#38BDF8" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#10B981" stop-opacity="0.5"/>
+    </linearGradient>
+    <radialGradient id="soAura" cx="64" cy="48" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F59E0B" stop-opacity="0.34"/>
+      <stop offset="0.6" stop-color="#F59E0B" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="soSun" x1="44" y1="30" x2="84" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FEF9C3"/>
+      <stop offset="0.45" stop-color="#FBBF24"/>
+      <stop offset="1" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="soWingL" x1="22" y1="62" x2="64" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DD3FC"/>
+      <stop offset="1" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="soWingR" x1="64" y1="62" x2="106" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="1" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="soBase" x1="38" y1="88" x2="90" y2="105" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#10B981" stop-opacity="0.85"/>
+    </linearGradient>
+    <clipPath id="soSunClip">
+      <path d="M 16 16 H 112 V 76 L 64 58 L 16 76 Z"/>
+    </clipPath>
   </defs>
+
+  <!-- Obsidian container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#soBg)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="url(#soBorder)" stroke-width="2"/>
+  <circle cx="64" cy="48" r="46" fill="url(#soAura)"/>
+
+  <!-- Observatory orbital telemetry arc -->
+  <path d="M 24 64 A 40 40 0 0 1 92.3 35.7" stroke="#FBBF24" stroke-opacity="0.48" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="4 5"/>
+  <path d="M 24 64 A 40 40 0 0 1 64 24" stroke="#FDE047" stroke-opacity="0.85" stroke-width="2.8" stroke-linecap="round"/>
+  <circle cx="64" cy="24" r="3.6" fill="#FEF08A"/>
+  <circle cx="64" cy="24" r="7" fill="#FBBF24" fill-opacity="0.24"/>
+
+  <!-- Rising solar disc clipped cleanly behind PV prism ridge -->
+  <circle cx="64" cy="54" r="21" fill="url(#soSun)" clip-path="url(#soSunClip)"/>
+
+  <!-- Tilted Photovoltaic Prism Wings -->
+  <path d="M 21 79 L 64 60 L 64 75 L 26 90 Z" fill="url(#soWingL)"/>
+  <path d="M 64 60 L 107 79 L 102 90 L 64 75 Z" fill="url(#soWingR)"/>
+  <!-- Specular ridge edge -->
+  <path d="M 22 79 L 64 60 L 106 79" stroke="#F8FAFC" stroke-opacity="0.65" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Lower array echo bar -->
+  <path d="M 37 96 L 64 84 L 91 96 L 87 104 L 64 94 L 41 104 Z" fill="url(#soBase)"/>
 </svg>

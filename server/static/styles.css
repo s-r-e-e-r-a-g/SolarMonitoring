@@ -93,14 +93,13 @@ html, body {
 }
 .sun-emblem {
   flex-shrink: 0;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 13px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.3);
   display: grid;
   place-items: center;
-  padding: 6px;
+  padding: 0;
+  filter: drop-shadow(0 4px 12px rgba(245, 158, 11, 0.16));
 }
 .sun-emblem svg { width: 100%; height: 100%; display: block; }
 h1 { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "solar-obs-pwa-v1";
+const CACHE_NAME = "solar-obs-pwa-v2";
 const STATIC_ASSETS = [
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png",

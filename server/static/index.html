@@ -8,12 +8,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Solar Observatory · UTL GT-4-GXS1</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg" />
-  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg?v=2" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png?v=2" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js"></script>
 </head>
 <body>
@@ -25,24 +25,53 @@
     <div class="topbar">
       <div class="brand">
         <div class="sun-emblem" aria-hidden="true">
-          <svg viewBox="0 0 36 36" fill="none">
-            <circle cx="18" cy="18" r="7.5" fill="url(#sunGrad)" />
-            <g stroke="#FBBF24" stroke-width="2" stroke-linecap="round">
-              <line x1="18" y1="2.5" x2="18" y2="6" />
-              <line x1="18" y1="30" x2="18" y2="33.5" />
-              <line x1="2.5" y1="18" x2="6" y2="18" />
-              <line x1="30" y1="18" x2="33.5" y2="18" />
-              <line x1="7" y1="7" x2="9.6" y2="9.6" />
-              <line x1="26.4" y1="26.4" x2="29" y2="29" />
-              <line x1="29" y1="7" x2="26.4" y2="9.6" />
-              <line x1="9.6" y1="26.4" x2="7" y2="29" />
-            </g>
+          <svg viewBox="0 0 128 128" fill="none">
             <defs>
-              <linearGradient id="sunGrad" x1="10" y1="10" x2="26" y2="26">
-                <stop stop-color="#FEF08A" />
-                <stop offset="1" stop-color="#F59E0B" />
+              <linearGradient id="hdrBg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#111C33" />
+                <stop offset="1" stop-color="#050811" />
               </linearGradient>
+              <linearGradient id="hdrBorder" x1="18" y1="10" x2="110" y2="118" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#FBBF24" stop-opacity="0.6" />
+                <stop offset="0.5" stop-color="#38BDF8" stop-opacity="0.38" />
+                <stop offset="1" stop-color="#10B981" stop-opacity="0.55" />
+              </linearGradient>
+              <radialGradient id="hdrAura" cx="64" cy="48" r="46" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#F59E0B" stop-opacity="0.34" />
+                <stop offset="1" stop-color="#F59E0B" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="hdrSun" x1="44" y1="30" x2="84" y2="70" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#FEF9C3" />
+                <stop offset="0.45" stop-color="#FBBF24" />
+                <stop offset="1" stop-color="#D97706" />
+              </linearGradient>
+              <linearGradient id="hdrWingL" x1="22" y1="62" x2="64" y2="92" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#7DD3FC" />
+                <stop offset="1" stop-color="#0284C7" />
+              </linearGradient>
+              <linearGradient id="hdrWingR" x1="64" y1="62" x2="106" y2="92" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#34D399" />
+                <stop offset="1" stop-color="#059669" />
+              </linearGradient>
+              <linearGradient id="hdrBase" x1="38" y1="88" x2="90" y2="105" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#38BDF8" stop-opacity="0.88" />
+                <stop offset="1" stop-color="#10B981" stop-opacity="0.88" />
+              </linearGradient>
+              <clipPath id="hdrSunClip">
+                <path d="M 16 16 H 112 V 76 L 64 58 L 16 76 Z" />
+              </clipPath>
             </defs>
+            <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#hdrBg)" />
+            <rect x="5" y="5" width="118" height="118" rx="27" stroke="url(#hdrBorder)" stroke-width="2.5" />
+            <circle cx="64" cy="48" r="46" fill="url(#hdrAura)" />
+            <path d="M 24 64 A 40 40 0 0 1 92.3 35.7" stroke="#FBBF24" stroke-opacity="0.48" stroke-width="2.8" stroke-linecap="round" stroke-dasharray="4 5" />
+            <path d="M 24 64 A 40 40 0 0 1 64 24" stroke="#FDE047" stroke-opacity="0.9" stroke-width="3" stroke-linecap="round" />
+            <circle cx="64" cy="24" r="4" fill="#FEF08A" />
+            <circle cx="64" cy="54" r="21" fill="url(#hdrSun)" clip-path="url(#hdrSunClip)" />
+            <path d="M 21 79 L 64 60 L 64 75 L 26 90 Z" fill="url(#hdrWingL)" />
+            <path d="M 64 60 L 107 79 L 102 90 L 64 75 Z" fill="url(#hdrWingR)" />
+            <path d="M 22 79 L 64 60 L 106 79" stroke="#F8FAFC" stroke-opacity="0.65" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M 37 96 L 64 84 L 91 96 L 87 104 L 64 94 L 41 104 Z" fill="url(#hdrBase)" />
           </svg>
         </div>
         <div>
