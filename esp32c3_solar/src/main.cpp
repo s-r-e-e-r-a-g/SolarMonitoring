@@ -10,7 +10,7 @@
 namespace {
 
 constexpr const char* kApSsid = "SolarMonitor-Setup";
-constexpr const char* kMdnsHost = "solar";
+constexpr const char* kMdnsHost = "solar-monitor";
 
 AppSettings cfg;
 RuntimeStatus runtime_status;

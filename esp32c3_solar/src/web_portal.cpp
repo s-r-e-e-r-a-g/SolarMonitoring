@@ -61,7 +61,7 @@ input,select{width:100%;height:40px;padding:0 11px;border-radius:10px;border:1px
 
 const char kDashboardHtml[] PROGMEM = R"HTML(<!doctype html><html><head><meta charset='utf-8'>
 <meta name='viewport' content='width=device-width,initial-scale=1'>
-<title>ESP32-C3 Solar Node (solar.local)</title><style>%CSS%</style></head><body><div class='wrap'>
+<title>ESP32-C3 Solar Node (solar-monitor.local)</title><style>%CSS%</style></head><body><div class='wrap'>
 <div class='card'><div class='head'><div><h1>ESP32-C3 Solar Node</h1>
 <p class='sub'>UTL GT-4-GXS1 · <span id='sn'>SN —</span></p></div>
 <span id='wifiPill' class='pill bad'>Connecting…</span></div>
@@ -147,7 +147,7 @@ void handleSetup() {
   html += FPSTR(kPageCss);
   html += F("</style></head><body><div class='wrap'><form class='card' method='POST' action='/api/save'>"
             "<h1>Wi-Fi &amp; Server Setup</h1>"
-            "<p class='sub'>Saved in NVS flash · Reachable at <b>http://solar.local/setup</b></p>"
+            "<p class='sub'>Saved in NVS flash · Reachable at <b>http://solar-monitor.local/setup</b></p>"
             "<h2>1. Home 2.4 GHz Wi-Fi</h2>"
             "<label>Scan Nearby Networks</label>"
             "<div class='scan-row'><select id='nets'><option value=''>Tap Scan...</option></select>"
@@ -245,7 +245,7 @@ void handleSave() {
             "<h1>Settings Saved</h1>"
             "<p class='sub'>Rebooting ESP32-C3 and connecting to <b>");
   html += htmlEscape(g_cfg->wifi_ssid);
-  html += F("</b>...</p><p class='sub' style='margin-top:8px'>Open <a style='color:#38bdf8' href='http://solar.local/'>http://solar.local/</a> once connected.</p>"
+  html += F("</b>...</p><p class='sub' style='margin-top:8px'>Open <a style='color:#38bdf8' href='http://solar-monitor.local/'>http://solar-monitor.local/</a> once connected.</p>"
             "</div></div></body></html>");
   server.send(200, "text/html", html);
   g_reboot_pending = true;
