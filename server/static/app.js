@@ -333,13 +333,15 @@ function updateFilterSummary() {
   $("filterSummaryChip").textContent = parts.join(" · ");
 }
 
-function updatePeakAndTable(series, recentSource) {
-  let peakW = 0;
-  let peakTs = null;
-  for (const p of series) {
-    if ((p.ac_w || 0) >= peakW) {
-      peakW = p.ac_w || 0;
-      peakTs = p.ts;
+function updatePeakAndTable(series, recentSource, stats) {
+  let peakW = stats?.peak_ac_w ?? 0;
+  let peakTs = stats?.peak_ts ?? null;
+  if (!peakTs) {
+    for (const p of series) {
+      if ((p.ac_w || 0) >= peakW) {
+        peakW = p.ac_w || 0;
+        peakTs = p.ts;
+      }
     }
   }
   $("peakTodayVal").textContent = Math.round(peakW).toLocaleString("en-IN");
@@ -475,6 +477,9 @@ function renderCurveChart() {
     $("curveTitle").textContent = "Power Generation History";
     const acVals = series.map((p) => p.ac_w);
     updateCurveStatsStrip(acVals, "W", 0);
+    if (historyCache.stats?.peak_ac_w != null && acVals.length) {
+      $("chartStatPeak").textContent = `${Math.round(historyCache.stats.peak_ac_w)} W`;
+    }
     eSeries.push({
       name: "AC Output (W)",
       type: "line",
@@ -687,10 +692,12 @@ function renderCurveChart() {
   if (showClouds && currentMetric === "power" && weatherCache?.hourly?.length) {
     yAxes.push({
       type: "value",
-      name: "Clouds %",
+      name: "Clouds",
       min: 0,
       max: 100,
       position: "right",
+      nameLocation: "middle",
+      nameGap: 36,
       nameTextStyle: { color: "#94a3b8", fontSize: 10 },
       axisLabel: { color: "#94a3b8", fontSize: 10, formatter: "{value}%" },
       splitLine: { show: false },
@@ -711,7 +718,7 @@ function renderCurveChart() {
   curveChart.setOption(
     {
       animationDuration: 350,
-      grid: { top: 38, left: 46, right: yAxes.length > 1 ? 52 : 16, bottom: 48 },
+      grid: { top: 44, left: 46, right: yAxes.length > 1 ? 52 : 16, bottom: 48 },
       legend: {
         top: 0,
         textStyle: { color: "#cbd5e1", fontSize: 11 },
@@ -981,7 +988,7 @@ async function refreshHistory() {
     if (res.ok) {
       historyCache = await res.json();
       updateFilterSummary();
-      updatePeakAndTable(historyCache.series || [], historyCache.recent || []);
+      updatePeakAndTable(historyCache.series || [], historyCache.recent || [], historyCache.stats);
       renderDiagnostics(historyCache.stats);
       renderCurveChart();
       updateKsebCalculator(latestCache);
@@ -1430,7 +1437,7 @@ $("exportCsvBtn").addEventListener("click", exportFilteredCsv);
 $("exportDailyCsvBtn").addEventListener("click", exportDailyLedgerCsv);
 $("logLimit").addEventListener("change", (e) => {
   logLimit = parseInt(e.target.value, 10) || 25;
-  updatePeakAndTable(historyCache.series || [], historyCache.recent || []);
+  updatePeakAndTable(historyCache.series || [], historyCache.recent || [], historyCache.stats);
 });
 
 document.querySelectorAll(".metric-btn").forEach((btn) => {

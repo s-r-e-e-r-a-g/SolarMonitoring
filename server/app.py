@@ -636,7 +636,7 @@ def _aggregate_daily_mongo(cutoff: datetime) -> list[dict[str, Any]]:
 
 
 def _compute_series_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
-    """Summarize grid voltage, thermal range, efficiency, spikes, and active window for a series."""
+    """Summarize grid voltage, thermal range, efficiency, true peak, and active window for a series."""
     if not series:
         return {}
     grid_vs = [p["grid_v"] for p in series if p["grid_v"] > 0]
@@ -644,9 +644,13 @@ def _compute_series_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
     effs = []
     for p in series:
         pv_total = float(p.get("pv1_w", 0.0)) + float(p.get("pv2_w", 0.0))
-        if pv_total > 50.0 and p["ac_w"] > 0:
+        if pv_total > 100.0 and p["ac_w"] > 0:
             effs.append(min(100.0, (p["ac_w"] / pv_total) * 100.0))
-    active = [p for p in series if p["ac_w"] > 10.0]
+    peak_pt = max(series, key=lambda p: float(p.get("ac_w", 0.0) or 0.0))
+    active = [
+        p for p in series
+        if p.get("status_code") == 2 and (float(p.get("pv1_w", 0.0)) + float(p.get("pv2_w", 0.0))) >= 15.0 and p["ac_w"] > 10.0
+    ]
     today_ist = datetime.now(IST).strftime("%Y-%m-%d")
     today_active = [
         p for p in active
@@ -661,6 +665,8 @@ def _compute_series_stats(series: list[dict[str, Any]]) -> dict[str, Any]:
             if lbl not in fault_labels:
                 fault_labels.append(lbl)
     return {
+        "peak_ac_w": round(float(peak_pt.get("ac_w", 0.0) or 0.0), 1),
+        "peak_ts": peak_pt["ts"],
         "min_grid_v": round(min(grid_vs), 1) if grid_vs else 0.0,
         "max_grid_v": round(max(grid_vs), 1) if grid_vs else 0.0,
         "min_temp_c": round(min(temps), 1) if temps else 0.0,
@@ -910,7 +916,7 @@ def history(
     if end_dt is None:
         end_dt = now_utc
 
-    daily_days = 90 if range_key in ("90d", "all") else 30
+    daily_days = 90 if range_key in ("90d", "all") else 65
     daily_cutoff = min(start_dt, now_utc - timedelta(days=daily_days))
 
     if telemetry_col is not None:
