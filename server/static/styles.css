@@ -643,12 +643,20 @@ select.dark-input {
   gap: 10px;
 }
 .daily-table tfoot td {
-  padding: 11px 12px;
+  padding: 10px 8px;
   font-weight: 700;
   color: var(--sun-bright);
   border-top: 1px solid var(--panel-border);
   background: rgba(245, 158, 11, 0.06);
   white-space: nowrap;
+}
+.stream-table.daily-table {
+  min-width: 560px;
+  font-size: 0.78rem;
+}
+.stream-table.daily-table th,
+.stream-table.daily-table td {
+  padding: 9px 8px;
 }
 .val-accent { color: #6ee7b7; font-weight: 700; }
 
