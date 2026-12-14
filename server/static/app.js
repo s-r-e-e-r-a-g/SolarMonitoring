@@ -1076,6 +1076,7 @@ async function loadSettings() {
     const cfg = await res.json();
     settingsCache = { ...settingsCache, ...cfg };
     $("cfgAlertsEnabled").checked = cfg.alerts_enabled !== false;
+    $("cfgGridOutageAlert").checked = cfg.grid_outage_alert !== false;
     $("cfgSummaryEnabled").checked = cfg.daily_summary_enabled !== false;
     $("cfgMissedSunrise").checked = Boolean(cfg.missed_sunrise_enabled);
     $("cfgNtfyTopic").value = cfg.ntfy_topic || "";
@@ -1223,6 +1224,7 @@ async function persistSettingsForm(silent = false) {
   if (!silent) $("settingsStatus").textContent = "Saving…";
   const body = {
     alerts_enabled: $("cfgAlertsEnabled").checked,
+    grid_outage_alert: $("cfgGridOutageAlert").checked,
     daily_summary_enabled: $("cfgSummaryEnabled").checked,
     missed_sunrise_enabled: $("cfgMissedSunrise").checked,
     ntfy_topic: $("cfgNtfyTopic").value.trim(),

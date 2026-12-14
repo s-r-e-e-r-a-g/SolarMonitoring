@@ -142,6 +142,7 @@ def default_settings() -> dict[str, Any]:
         "telegram_bot_token": os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         "telegram_chat_id": os.getenv("TELEGRAM_CHAT_ID", "").strip(),
         "alerts_enabled": True,
+        "grid_outage_alert": True,
         "daily_summary_enabled": True,
         "summary_hour_ist": 18,
         "summary_minute_ist": 30,

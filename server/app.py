@@ -106,6 +106,7 @@ class SettingsIn(BaseModel):
     telegram_chat_id: str | None = None
     clear_telegram_token: bool = False
     alerts_enabled: bool | None = None
+    grid_outage_alert: bool | None = None
     daily_summary_enabled: bool | None = None
     summary_hour_ist: int | None = Field(default=None, ge=16, le=22)
     summary_minute_ist: int | None = Field(default=None, ge=0, le=59)
@@ -207,6 +208,8 @@ def _load_alert_state() -> dict[str, Any]:
         "cooldowns": {},
         "last_summary_date": "",
         "last_missed_sunrise_date": "",
+        "grid_outage_active": False,
+        "grid_outage_started_epoch": 0.0,
         "log": [],
     }
     if alert_state_col is not None:
@@ -280,10 +283,50 @@ def _evaluate_ingest_alerts(doc: dict[str, Any]) -> None:
     faults = decode_fault_flags(fault_w1, fault_w2)
     temp_c = float(doc.get("temp_c", 0.0) or 0.0)
     grid_v = float(doc.get("grid_v", 0.0) or 0.0)
-    ac_w = float(doc.get("ac_w", 0.0) or 0.0)
+    pv1_v = float(doc.get("pv1_v", 0.0) or 0.0)
+    ac_w = _effective_ac_w(doc)
     ts_str = datetime.now(IST).strftime("%H:%M IST")
 
-    if sc >= 3 or faults:
+    grid_high = float(cfg.get("grid_high_v", 253.0) or 253.0)
+    grid_low = float(cfg.get("grid_low_v", 195.0) or 195.0)
+    is_grid_outage = grid_v <= 10.0 and (sc >= 2 or pv1_v >= 120.0)
+
+    if is_grid_outage:
+        if not state.get("grid_outage_active"):
+            state["grid_outage_active"] = True
+            state["grid_outage_started_epoch"] = time.time()
+            _save_alert_state(state)
+        if cfg.get("grid_outage_alert", True):
+            extra = f"\nFault: {', '.join(faults)}" if faults else ""
+            _record_and_send_alert(
+                cfg,
+                state,
+                "grid_outage",
+                f"No Electricity: Grid Outage ({grid_v:.1f} V)",
+                f"No AC grid voltage detected ({grid_v:.1f} V, Status: {doc.get('status', 'Fault')}).{extra}\nPV DC: {pv1_v:.1f} V | Temp: {temp_c:.1f} C\nTime: {ts_str}",
+                priority="urgent",
+                tags="electric_plug,warning",
+            )
+    elif state.get("grid_outage_active") and grid_v >= grid_low:
+        started = float(state.get("grid_outage_started_epoch", 0.0) or 0.0)
+        mins = max(1, round((time.time() - started) / 60.0)) if started > 0 else 0
+        state["grid_outage_active"] = False
+        state["grid_outage_started_epoch"] = 0.0
+        _save_alert_state(state)
+        if cfg.get("grid_outage_alert", True):
+            dur_note = f" after ~{mins} min outage" if mins > 0 else ""
+            _record_and_send_alert(
+                cfg,
+                state,
+                "grid_restored",
+                f"Electricity Restored ({grid_v:.1f} V)",
+                f"KSEB grid power is back at {grid_v:.1f} V{dur_note} ({ts_str}).",
+                priority="default",
+                tags="white_check_mark,zap",
+                respect_cooldown=False,
+            )
+
+    if (sc >= 3 or faults) and not (is_grid_outage and not faults):
         detail = ", ".join(faults) if faults else f"Status={doc.get('status', 'Alert')} ({sc})"
         _record_and_send_alert(
             cfg,
@@ -307,8 +350,6 @@ def _evaluate_ingest_alerts(doc: dict[str, Any]) -> None:
             tags="thermometer",
         )
 
-    grid_high = float(cfg.get("grid_high_v", 253.0) or 253.0)
-    grid_low = float(cfg.get("grid_low_v", 195.0) or 195.0)
     if grid_v >= grid_high:
         _record_and_send_alert(
             cfg,
@@ -319,7 +360,7 @@ def _evaluate_ingest_alerts(doc: dict[str, Any]) -> None:
             priority="high",
             tags="zap",
         )
-    elif 0.0 < grid_v <= grid_low and (sc == 2 or ac_w > 20.0):
+    elif 10.0 < grid_v <= grid_low and (sc >= 2 or ac_w > 20.0):
         _record_and_send_alert(
             cfg,
             state,
