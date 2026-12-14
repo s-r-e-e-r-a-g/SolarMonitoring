@@ -150,7 +150,8 @@ bool fetchSolarData(const char* host, uint16_t port, uint8_t slave, SolarData& o
   out.grid_v = status_regs[11] * 0.1f;
   out.grid_a = status_regs[17] * 0.1f;
   out.grid_hz = status_regs[20] * 0.01f;
-  out.ac_w = status_regs[25] * 0.1f;
+  // Zero frozen Modbus reg 84 AC power when the inverter is in Fault or disconnected from the grid.
+  out.ac_w = (out.status_code >= 4 || out.grid_v <= 1.0f) ? 0.0f : (status_regs[25] * 0.1f);
   out.temp_c = (static_cast<int32_t>(status_regs[31]) - 1000) * 0.1f;
 
   out.pv1_v = pv_regs[0] * 0.1f;

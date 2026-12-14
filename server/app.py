@@ -427,6 +427,15 @@ def _run_scheduled_checks() -> None:
                     _save_alert_state(state)
 
 
+def _effective_ac_w(doc: dict[str, Any]) -> float:
+    """Zero frozen Modbus AC power when the inverter is in Fault or disconnected from the grid."""
+    sc = int(doc.get("status_code", 0) or 0)
+    grid_v = float(doc.get("grid_v", 0.0) or 0.0)
+    if sc >= 4 or grid_v <= 1.0:
+        return 0.0
+    return float(doc.get("ac_w", 0.0) or 0.0)
+
+
 def _serialize_doc(doc: dict[str, Any]) -> dict[str, Any]:
     """Convert a telemetry record into a JSON-safe dict with ISO UTC timestamp."""
     ts: datetime = doc["ts"]
@@ -451,7 +460,7 @@ def _serialize_doc(doc: dict[str, Any]) -> dict[str, Any]:
         "grid_v": round(float(doc.get("grid_v", 0.0)), 1),
         "grid_a": round(float(doc.get("grid_a", 0.0)), 1),
         "grid_hz": round(float(doc.get("grid_hz", 0.0)), 2),
-        "ac_w": round(float(doc.get("ac_w", 0.0)), 1),
+        "ac_w": round(_effective_ac_w(doc), 1),
         "daily_kwh": round(float(doc.get("daily_kwh", 0.0)), 1),
         "total_kwh": round(float(doc.get("total_kwh", 0.0)), 1),
         "temp_c": round(float(doc.get("temp_c", 0.0)), 1),
@@ -496,7 +505,7 @@ def _aggregate_daily(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         sc = int(doc.get("status_code", 0) or 0)
         # Use chronological last reading of the day so pre-reset sunrise values do not inflate daily_kwh.
         bucket["daily_kwh"] = float(doc.get("daily_kwh", 0.0))
-        bucket["peak_ac_w"] = max(bucket["peak_ac_w"], float(doc.get("ac_w", 0.0)))
+        bucket["peak_ac_w"] = max(bucket["peak_ac_w"], _effective_ac_w(doc))
         bucket["temp_sum"] += temp_c
         bucket["max_temp_c"] = max(bucket["max_temp_c"], temp_c)
         if grid_v >= 250.0:
@@ -540,7 +549,15 @@ def _aggregate_daily_mongo(cutoff: datetime) -> list[dict[str, Any]]:
                     "$dateToString": {"format": "%Y-%m-%d", "date": "$ts", "timezone": "Asia/Kolkata"}
                 },
                 "daily_kwh": {"$first": "$daily_kwh"},
-                "peak_ac_w": {"$max": "$ac_w"},
+                "peak_ac_w": {
+                    "$max": {
+                        "$cond": [
+                            {"$or": [{"$gte": ["$status_code", 4]}, {"$lte": ["$grid_v", 1.0]}]},
+                            0.0,
+                            "$ac_w",
+                        ]
+                    }
+                },
                 "avg_temp_c": {"$avg": "$temp_c"},
                 "max_temp_c": {"$max": "$temp_c"},
                 "overvolt_count": {"$sum": {"$cond": [{"$gte": ["$grid_v", 250.0]}, 1, 0]}},
@@ -911,7 +928,7 @@ def _fetch_day_curve(date_str: str) -> list[dict[str, Any]]:
         docs = list(
             telemetry_col.find(
                 {"ts": {"$gte": start_dt, "$lte": end_dt}},
-                {"_id": 0, "ts": 1, "ac_w": 1, "pv1_w": 1, "pv2_w": 1},
+                {"_id": 0, "ts": 1, "ac_w": 1, "pv1_w": 1, "pv2_w": 1, "status_code": 1, "grid_v": 1},
             ).sort("ts", 1)
         )
     else:
@@ -929,7 +946,7 @@ def _fetch_day_curve(date_str: str) -> list[dict[str, Any]]:
             {
                 "mod": mod,
                 "time": dt_ist.strftime("%H:%M"),
-                "ac_w": round(float(d.get("ac_w", 0.0)), 1),
+                "ac_w": round(_effective_ac_w(d), 1),
             }
         )
     return points
